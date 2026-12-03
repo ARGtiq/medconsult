@@ -7,9 +7,33 @@ import AiKeyBackup from './AiKeyBackup'
 import ClinicalLockSettings from './ClinicalLockSettings'
 import { store } from '../lib/store'
 import { getGuidelineHubMode, setGuidelineHubMode } from '../lib/uiPrefs'
+import { getIlassistantId, setIlassistantId } from '../lib/ilassistant'
 
 // Настройки = как ведёт себя приложение (оформление, AI, синхронизация).
 // Медицинское содержание (шаблоны, клинреки, лекарства, группы) — в Справочнике.
+function IlassistantSettings() {
+  const [id, setId] = useState(getIlassistantId())
+  return (
+    <div className="general-settings-block">
+      <h4>ILassistant</h4>
+      <p className="settings-note-inline">
+        Кнопка «Отправить в ILassistant» на превью протокола. ID расширения смотри в chrome://extensions (включи режим разработчика).
+      </p>
+      <input
+        type="text"
+        value={id}
+        spellCheck={false}
+        autoComplete="off"
+        placeholder="ID расширения"
+        onChange={(e) => {
+          setId(e.target.value)
+          setIlassistantId(e.target.value)
+        }}
+      />
+    </div>
+  )
+}
+
 export default function SettingsPage() {
   const [changelogOpen, setChangelogOpen] = useState(false)
   const [purgeResult, setPurgeResult] = useState('')
@@ -33,6 +57,7 @@ export default function SettingsPage() {
         <AiSettings inline />
         <AiKeyBackup />
       </div>
+      <IlassistantSettings />
       <div className="general-settings-block">
         <h4>Supabase (синхронизация между устройствами)</h4>
         <SupabaseSettings />

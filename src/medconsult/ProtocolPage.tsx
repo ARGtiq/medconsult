@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import GuidelinePanel from "@/legacy/components/GuidelinePanel";
 import { RecommendationsBlock, Sec, StudyDrugHints } from "./protocolUi";
 import { checkDrugInteractions, hasApiKey, polishNarrative } from "@/legacy/lib/openrouter";
+import { sendToIlassistant } from "@/legacy/lib/ilassistant";
 import { escapeHtml, printHtml } from "@/legacy/lib/print";
 import { mdToHtml } from "@/legacy/lib/md";
 import { getGuidelineHubMode } from "@/legacy/lib/uiPrefs";
@@ -328,6 +329,7 @@ export function ProtocolPage() {
   const [headerOpen, setHeaderOpen] = useState(false);
   const [editPreview, setEditPreview] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
+  const [ilBusy, setIlBusy] = useState(false);
   const [ixText, setIxText] = useState<string | null>(null);
   const [ixBusy, setIxBusy] = useState(false);
   const [hubOpen, setHubOpen] = useState(false);
@@ -1479,6 +1481,26 @@ export function ProtocolPage() {
           }}
         >
           Копировать всё
+        </button>
+        <button
+          type="button"
+          className="shrink-0 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-semibold whitespace-nowrap"
+          disabled={ilBusy}
+          onClick={() => {
+            const snap = snapshotProtocol();
+            const text = composeAll(snap.session, snap.patient, true, { deviations: snap.deviations }).trim();
+            if (!text) {
+              snap.toast("Протокол пустой — нечего отправлять");
+              return;
+            }
+            setIlBusy(true);
+            sendToIlassistant(text)
+              .then(() => snap.toast("Отправлено в ILassistant"))
+              .catch((e: unknown) => snap.toast(e instanceof Error ? e.message : "Не отправилось в ILassistant"))
+              .finally(() => setIlBusy(false));
+          }}
+        >
+          {ilBusy ? "Отправляю…" : "Отправить в ILassistant"}
         </button>
       </div>
       <p className="text-[11px] text-mute">Блок: Ctrl+Shift+C · шапка: Ctrl+Shift+H · всё: Ctrl+Enter · AI: Ctrl+Z</p>

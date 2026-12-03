@@ -36,6 +36,9 @@ export default function AiSettings({ inline = false }) {
   const [testResult, setTestResult] = useState(null)
 
   function switchProvider(p) {
+    if (p === provider) return
+    setApiKey(provider, key)
+    setProvider(p)
     setProviderState(p)
     setKey(getApiKey(p))
     setModelState(getModel(p))
@@ -51,22 +54,30 @@ export default function AiSettings({ inline = false }) {
     setModel(provider, model)
     setSavedFlag(true)
     setTimeout(() => setSavedFlag(false), 1200)
-    if (!catalog.models.length) reloadModels(key)
+    if (!catalog.models.length) reloadModels(key, true)
   }
 
   function pickModel(id) {
-    setModel(provider, id)
+    const clean = String(id || '').trim()
+    if (!clean) return
+    setProvider(provider)
+    setApiKey(provider, key)
+    setModel(provider, clean)
     setModelState(getModel(provider))
     setQuery('')
   }
 
-  async function reloadModels(forceKey) {
+  async function reloadModels(forceKey, force = false) {
     const apiKey = forceKey != null ? forceKey : key
+    const which = provider
+    setProvider(which)
+    setApiKey(which, apiKey)
     setRefreshing(true)
     setRefreshError('')
     try {
-      const next = await refreshModels(provider, apiKey.trim())
-      setCatalog(next)
+      const next = await refreshModels(which, String(apiKey || '').trim(), { force })
+      if (which === provider) setCatalog(next)
+      else setCatalog(getModelCatalog(provider))
     } catch (e) {
       setRefreshError(e.message || 'Не удалось обновить список')
     }
@@ -92,11 +103,26 @@ export default function AiSettings({ inline = false }) {
 
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase()
-    if (!q) return []
-    return catalog.models
-      .filter((m) => m.name.toLowerCase().includes(q) || m.id.toLowerCase().includes(q))
-      .slice(0, 12)
-  }, [catalog.models, query])
+    let rows = catalog.models
+    if (q) {
+      rows = rows.filter((m) => m.name.toLowerCase().includes(q) || m.id.toLowerCase().includes(q))
+    } else if (provider === 'google' || provider === 'openrouter') {
+      const chat = rows.filter((m) => /gemini|gemma/i.test(m.id) && !/image|imagen|embed|tts|veo|aqa/i.test(m.id))
+      rows = chat.length ? chat : rows
+    }
+    const versionOf = (id) => {
+      const hit = String(id).match(/(\d+(?:\.\d+)?)/)
+      return hit ? parseFloat(hit[1]) : 0
+    }
+    const sorted = [...rows]
+      .sort((a, b) => versionOf(b.id) - versionOf(a.id) || a.name.localeCompare(b.name, 'ru'))
+      .slice(0, q ? 20 : 14)
+    if (model && !q && !sorted.some((m) => m.id === model)) {
+      const current = catalog.models.find((m) => m.id === model)
+      if (current) sorted.unshift(current)
+    }
+    return sorted
+  }, [catalog.models, query, provider, model])
 
   const typed = query.trim()
   const known = catalog.models.some((m) => m.id.toLowerCase() === typed.toLowerCase())
@@ -130,10 +156,10 @@ export default function AiSettings({ inline = false }) {
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && typed) {
+          if (e.key === 'Enter') {
             e.preventDefault()
-            const hit = catalog.models.find((m) => m.id.toLowerCase() === typed.toLowerCase())
-            pickModel(hit ? hit.id : typed)
+            if (matches[0]) pickModel(matches[0].id)
+            else if (typed) pickModel(typed)
           }
         }}
         placeholder={provider === 'google' ? 'поиск Gemini или свой id, напр. gemini-3.8-flash' : 'поиск по названию или свой id'}
@@ -153,13 +179,13 @@ export default function AiSettings({ inline = false }) {
           ))}
         </div>
       )}
-      {typed && !known && (
+      {typed && !known && !matches.length && (
         <button type="button" className="btn-secondary btn-small" onClick={() => pickModel(typed)}>
           использовать «{typed}»
         </button>
       )}
       <div className="ai-settings-actions">
-        <button type="button" className="btn-secondary btn-small" onClick={() => reloadModels()} disabled={refreshing}>
+        <button type="button" className="btn-secondary btn-small" onClick={() => reloadModels(undefined, true)} disabled={refreshing}>
           {refreshing ? 'Обновляю…' : 'Обновить список'}
         </button>
         <span className="ai-settings-hint">
@@ -187,8 +213,8 @@ export default function AiSettings({ inline = false }) {
       {refreshError && <div className="ai-diagnostic fail">{refreshError}</div>}
       <div className="ai-settings-hint">
         {provider === 'google'
-          ? 'Запросы идут напрямую в Gemini API Google (ключ AI Studio), не через OpenRouter. Модель у каждого провайдера своя. Список обновляется сам раз в сутки и кнопкой: из Google и из новых id Gemini. Свой id можно вписать, даже если его ещё нет в списке.'
-          : 'Ключ и выбранная модель хранятся только в этом браузере. Список OpenRouter обновляется сам раз в сутки и кнопкой. Свой id можно вписать, даже если его ещё нет в списке.'}
+          ? 'Запросы идут напрямую в Gemini API Google (ключ AI Studio), не через OpenRouter. Клик по строке сразу запоминает модель. «Обновить список» заново спрашивает Google и каталог Gemini, без суточного кэша. Свой id можно вписать, даже если его ещё нет в списке.'
+          : 'Ключ и выбранная модель хранятся только в этом браузере. Сначала показаны Gemini — клик сразу запоминает. «Обновить список» качает каталог заново. Свой id можно вписать, даже если его ещё нет в списке.'}
       </div>
     </div>
   )

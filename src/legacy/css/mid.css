@@ -488,7 +488,7 @@ html.theme-dark .legacy-surface .drug-card { background: var(--paper); }
   display: flex;
   flex-direction: column;
   gap: 2px;
-  max-height: 220px;
+  max-height: 280px;
   overflow: auto;
 }
 .legacy-surface .ai-model-list button {

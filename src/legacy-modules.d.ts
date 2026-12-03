@@ -93,6 +93,12 @@ declare module "@/legacy/lib/clinicalLock" {
   export function trySessionUnlock(): Promise<boolean>;
 }
 
+declare module "@/legacy/lib/ilassistant" {
+  export function getIlassistantId(): string;
+  export function setIlassistantId(id: string): void;
+  export function sendToIlassistant(text: string, question?: string): Promise<unknown>;
+}
+
 declare module "@/legacy/lib/openrouter" {
   export function hasApiKey(): boolean;
   export function polishNarrative(text: string): Promise<string>;

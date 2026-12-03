@@ -38,7 +38,7 @@ const CATALOG_KEY = 'medconsult_ai_model_catalog'
 const CATALOG_TTL = 24 * 60 * 60 * 1000
 
 const DEFAULT_MODELS = {
-  openrouter: 'google/gemini-2.5-flash',
+  openrouter: 'google/gemini-3.8-flash',
   google: 'gemini-3.8-flash',
 }
 
@@ -64,9 +64,17 @@ export function hasApiKey() {
   return !!getApiKey()
 }
 
+const RETIRED_OPENROUTER = new Set([
+  'google/gemini-2.5-flash',
+  'google/gemini-2.5-pro',
+  'google/gemini-2.0-flash',
+  'google/gemini-flash-1.5',
+])
+
 export function getModel(provider = getProvider()) {
   let saved = (_ls().getItem(MODEL_KEYS[provider] || MODEL_KEYS.openrouter) || '').trim()
   if (!saved) saved = DEFAULT_MODELS[provider] || DEFAULT_MODELS.openrouter
+  if (provider === 'openrouter' && RETIRED_OPENROUTER.has(saved)) saved = DEFAULT_MODELS.openrouter
   if (provider === 'google') saved = saved.replace(/^models\//, '').replace(/^google\//, '')
   return saved
 }
@@ -87,11 +95,23 @@ function readCatalog() {
 
 export function getModelCatalog(provider = getProvider()) {
   const row = readCatalog()[provider] || {}
+  const models = Array.isArray(row.models) ? row.models.map(normalizeStored).filter(Boolean) : []
   return {
     at: row.at || 0,
-    models: Array.isArray(row.models) ? row.models : [],
+    models,
     note: row.note || '',
   }
+}
+
+function normalizeStored(m) {
+  if (!m) return null
+  if (typeof m === 'string') {
+    const id = m.trim()
+    return id ? { id, name: id } : null
+  }
+  const id = String(m.id || '').trim()
+  if (!id) return null
+  return { id, name: String(m.name || id).trim() || id }
 }
 
 function writeCatalog(provider, models, note = '') {
@@ -119,58 +139,92 @@ function mergeModels(primary, extra) {
   return [...map.values()].sort(byFreshness)
 }
 
-function slimModel(id, name) {
-  const clean = String(id || '').trim().replace(/^models\//, '')
-  if (!clean || clean.includes(':')) return null
-  if (/embed/i.test(clean)) return null
-  return { id: clean, name: String(name || clean).trim() || clean }
+function slimModel(id, name, { allowFree = false } = {}) {
+  let clean = String(id || '').trim().replace(/^models\//, '').replace(/^~/, '')
+  if (!clean || /embed/i.test(clean)) return null
+  if (clean.includes(':')) {
+    if (!(allowFree && /:free$/i.test(clean))) return null
+  }
+  return { id: clean, name: String(name || clean).replace(/\s*\(batch\)\s*$/i, '').trim() || clean }
 }
 
-export async function refreshModels(provider = getProvider(), apiKey = getApiKey(provider)) {
-  if (provider === 'google') return refreshGoogleCatalog(apiKey)
+const GOOGLE_FALLBACK = [
+  ['gemini-4-neon', 'Gemini 4 Neon'],
+  ['gemini-4-hydrogen', 'Gemini 4 Hydrogen'],
+  ['gemini-4-carbon', 'Gemini 4 Carbon'],
+  ['gemini-4-argon', 'Gemini 4 Argon'],
+  ['gemini-3.8-flash', 'Gemini 3.8 Flash'],
+  ['gemini-3.7-flash', 'Gemini 3.7 Flash'],
+  ['gemini-3.6-flash', 'Gemini 3.6 Flash'],
+  ['gemini-3.5-flash', 'Gemini 3.5 Flash'],
+  ['gemini-3.5-flash-lite', 'Gemini 3.5 Flash Lite'],
+  ['gemini-3.1-pro-preview', 'Gemini 3.1 Pro'],
+  ['gemini-3.1-flash-lite', 'Gemini 3.1 Flash Lite'],
+  ['gemini-3-flash-preview', 'Gemini 3 Flash'],
+  ['gemini-2.5-flash-lite', 'Gemini 2.5 Flash Lite'],
+  ['gemini-2.5-pro-preview', 'Gemini 2.5 Pro'],
+].map(([id, name]) => ({ id, name }))
+
+function failMessage(e, fallback) {
+  if (e?.name === 'TimeoutError' || e?.name === 'AbortError') return 'Список моделей не ответил вовремя'
+  return e?.message || fallback
+}
+
+export async function refreshModels(provider = getProvider(), apiKey = getApiKey(provider), opts = {}) {
+  if (provider === 'google') return refreshGoogleCatalog(apiKey, !!opts.force)
   const models = await fetchOpenRouterModels()
   if (!models.length) throw new Error('Сервер вернул пустой список моделей')
   return writeCatalog(provider, models)
 }
 
 /** Gemini ids for the direct Google API. Official list if the key works, plus new ids from the public catalog. */
-async function refreshGoogleCatalog(apiKey) {
+async function refreshGoogleCatalog(apiKey, force) {
   let official = []
   let discovered = []
-  let note = ''
+  const notes = []
   try {
-    discovered = await geminiFromOpenRouter()
+    discovered = await geminiFromOpenRouter(force)
   } catch (e) {
-    note = e.message || 'Не удалось взять новые id Gemini'
+    notes.push(failMessage(e, 'Не удалось взять новые id Gemini'))
   }
   if ((apiKey || '').trim()) {
     try {
       official = await fetchGoogleModels(apiKey.trim())
-      note = ''
     } catch (e) {
-      note = e.message || 'Список Google API недоступен'
+      notes.push(failMessage(e, 'Список Google API недоступен'))
     }
   } else if (!discovered.length) {
-    throw new Error('Вставь ключ Google AI Studio — без него список Gemini не из чего собрать')
+    notes.push('Ключ ещё не задан: запросы в Google API не уйдут')
   } else {
-    note = 'Ключ ещё не задан: запросы в Google API не уйдут. Список моделей уже есть.'
+    notes.push('Ключ ещё не задан: запросы в Google API не уйдут. Список моделей уже есть.')
   }
-  const models = mergeModels(official, discovered)
-  if (!models.length) throw new Error(note || 'Сервер вернул пустой список моделей')
-  return writeCatalog('google', models, official.length ? '' : note)
+  let models = mergeModels(official, discovered)
+  let note = official.length ? '' : notes.filter(Boolean).join(' ')
+  if (!models.length) {
+    models = GOOGLE_FALLBACK
+    note = `${note ? `${note} ` : ''}Сервер не отдал список — показаны известные Gemini, можно вписать свой id.`
+  }
+  return writeCatalog('google', models, note)
 }
 
-async function geminiFromOpenRouter() {
+function googleLeaf(openRouterId) {
+  const raw = String(openRouterId || '').replace(/^~/, '')
+  if (!raw.startsWith('google/gemini-') && !raw.startsWith('google/gemma-')) return ''
+  return raw.slice('google/'.length).replace(/:free$/i, '')
+}
+
+async function geminiFromOpenRouter(force) {
   let models = getModelCatalog('openrouter').models
-  if (catalogIsStale('openrouter')) {
+  if (force || catalogIsStale('openrouter') || !models.length) {
     models = await fetchOpenRouterModels()
     writeCatalog('openrouter', models)
   }
   const list = []
   const seen = new Set()
   for (const m of models) {
-    if (!m.id.startsWith('google/gemini-') && !m.id.startsWith('google/gemma-')) continue
-    const row = slimModel(m.id.slice('google/'.length), m.name.replace(/^Google:\s*/, ''))
+    const leaf = googleLeaf(m.id)
+    if (!leaf || leaf.includes(':')) continue
+    const row = slimModel(leaf, String(m.name || leaf).replace(/^Google:\s*/, ''))
     if (!row || seen.has(row.id)) continue
     seen.add(row.id)
     list.push(row)
@@ -179,7 +233,10 @@ async function geminiFromOpenRouter() {
 }
 
 async function fetchOpenRouterModels() {
-  const res = await fetch('https://openrouter.ai/api/v1/models')
+  const res = await fetch('https://openrouter.ai/api/v1/models', {
+    cache: 'no-store',
+    signal: AbortSignal.timeout(15000),
+  })
   if (!res.ok) throw new Error(`OpenRouter ${res.status}`)
   const data = await res.json()
   const seen = new Set()
@@ -187,14 +244,36 @@ async function fetchOpenRouterModels() {
   for (const m of data.data || []) {
     const out = m.architecture?.output_modalities || []
     const modality = m.architecture?.modality || ''
-    if (!(out.includes('text') || /->text/.test(modality))) continue
-    const row = slimModel(m.id, m.name)
+    if (!(out.includes('text') || /->text/.test(modality) || !out.length)) continue
+    const row = slimModel(m.id, m.name, { allowFree: true })
     if (!row || seen.has(row.id)) continue
     seen.add(row.id)
     list.push(row)
   }
   list.sort((a, b) => a.name.localeCompare(b.name, 'ru'))
   return list
+}
+
+function canGenerate(m) {
+  const methods = []
+  for (const key of ['supportedGenerationMethods', 'supportedActions', 'supported_actions']) {
+    const value = m?.[key]
+    if (Array.isArray(value)) methods.push(...value)
+  }
+  if (!methods.length) return !/embed|aqa|imagen|veo|lyria|robotics/i.test(`${m?.name || ''} ${m?.displayName || ''}`)
+  return methods.some((item) => String(item).toLowerCase() === 'generatecontent')
+}
+
+async function readApiError(res) {
+  const text = await res.text().catch(() => '')
+  try {
+    const parsed = JSON.parse(text)
+    const msg = parsed?.error?.message || parsed?.error
+    if (msg) return String(msg).replace(/\s+/g, ' ').slice(0, 180)
+  } catch {
+    /* raw body */
+  }
+  return text.replace(/\s+/g, ' ').slice(0, 160)
 }
 
 async function fetchGoogleModels(apiKey) {
@@ -207,16 +286,16 @@ async function fetchGoogleModels(apiKey) {
     url.searchParams.set('key', apiKey)
     url.searchParams.set('pageSize', '100')
     if (pageToken) url.searchParams.set('pageToken', pageToken)
-    const res = await fetch(url)
-    if (!res.ok) {
-      const text = await res.text().catch(() => '')
-      throw new Error(`Google AI ${res.status}: ${text.slice(0, 160)}`)
-    }
+    const res = await fetch(url, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(15000),
+      headers: { 'x-goog-api-key': apiKey },
+    })
+    if (!res.ok) throw new Error(`Google AI ${res.status}: ${await readApiError(res)}`)
     const data = await res.json()
     for (const m of data.models || []) {
-      const methods = m.supportedGenerationMethods || []
-      if (!methods.includes('generateContent')) continue
-      const row = slimModel(m.name, m.displayName)
+      if (!canGenerate(m)) continue
+      const row = slimModel(m.name, m.displayName || m.name)
       if (!row || seen.has(row.id)) continue
       seen.add(row.id)
       list.push(row)

@@ -97,6 +97,7 @@ export const BACKUP_SECTIONS: BackupSection[] = [
       "medconsult_google_key",
       "medconsult_google_model",
       "medconsult_ai_model_catalog",
+      "medconsult_ilassistant_id",
       "medconsult_supabase_url",
       "medconsult_supabase_anon_key",
       "medconsult_auto_sync_enabled",
