@@ -76,6 +76,7 @@ function LocalOptionRow({
   value,
   values,
   subs,
+  subsByValue,
   onChange,
   onSubs,
 }: {
@@ -83,7 +84,8 @@ function LocalOptionRow({
   value: string;
   values?: string[];
   subs: string[];
-  onChange: (v: string, subs?: string[], values?: string[]) => void;
+  subsByValue?: Record<string, string[]>;
+  onChange: (v: string, subs?: string[], values?: string[], subsByValue?: Record<string, string[]> | null) => void;
   onSubs: (v: string[]) => void;
 }) {
   const [edit, setEdit] = useState(false);
@@ -95,18 +97,60 @@ function LocalOptionRow({
   const pathology = norm ? options.filter((o) => !same(o, norm)) : options;
   const pathologyOn = picked.filter((s) => !norm || !same(s, norm));
   const normOn = !!norm && picked.length > 0 && pathologyOn.length === 0;
+  const useOptionSubs = (item.optionSubs || []).some((g) => g.length);
 
   function commitEdit() {
     const next = draft.trim();
-    if (next) onChange(next, []);
+    if (next) onChange(next, [], undefined, null);
     setEdit(false);
+  }
+
+  function keptMap(list: string[]): Record<string, string[]> {
+    const source: Record<string, string[]> = {};
+    for (const [k, v] of Object.entries(subsByValue || {})) {
+      const clean = (v || []).map((s) => s.trim()).filter(Boolean);
+      if (clean.length) source[k] = clean;
+    }
+    if (!Object.keys(source).length && pathologyOn.length === 1 && subs.some((s) => s.trim())) {
+      source[pathologyOn[0]] = subs.map((s) => s.trim()).filter(Boolean);
+    }
+    const keep: Record<string, string[]> = {};
+    for (const name of list) {
+      const key = Object.keys(source).find((k) => same(k, name));
+      if (key && source[key].length) keep[name] = source[key];
+    }
+    return keep;
   }
 
   function setPathology(list: string[]) {
     const clean = list.map((s) => s.trim()).filter(Boolean);
-    if (!clean.length) onChange(norm || "", []);
-    else if (clean.length === 1) onChange(clean[0], []);
-    else onChange(clean[0], [], clean);
+    const map = useOptionSubs ? keptMap(clean) : {};
+    const hasMap = Object.keys(map).length > 0;
+    const legacy = useOptionSubs ? [] : subs;
+    if (!clean.length) onChange(norm || "", legacy, undefined, null);
+    else if (clean.length === 1) onChange(clean[0], useOptionSubs ? map[clean[0]] || [] : legacy, undefined, hasMap ? map : null);
+    else onChange(clean[0], legacy, clean, hasMap ? map : null);
+  }
+
+  function kidsOf(option: string): string[] {
+    if (subsByValue && Object.keys(subsByValue).length) {
+      const key = Object.keys(subsByValue).find((k) => same(k, option));
+      return key ? (subsByValue[key] || []).map((s) => s.trim()).filter(Boolean) : [];
+    }
+    if (pathologyOn.length === 1 && same(pathologyOn[0], option)) return subs.map((s) => s.trim()).filter(Boolean);
+    return [];
+  }
+
+  function toggleKid(option: string, kid: string) {
+    const map = keptMap(pathologyOn);
+    const cur = map[option] || [];
+    const on = cur.some((s) => same(s, kid));
+    const next = on ? cur.filter((s) => !same(s, kid)) : [...cur, kid];
+    if (next.length) map[option] = next;
+    else delete map[option];
+    const hasMap = Object.keys(map).length > 0;
+    if (pathologyOn.length <= 1) onChange(pathologyOn[0] || value, next, undefined, hasMap ? map : null);
+    else onChange(pathologyOn[0] || value, [], pathologyOn, hasMap ? map : null);
   }
 
   return (
@@ -142,7 +186,7 @@ function LocalOptionRow({
                   if (normOn) {
                     setDraft(picked[0] || norm);
                     setEdit(true);
-                  } else onChange(norm, []);
+                  } else onChange(norm, [], undefined, null);
                 }}
               >
                 {normOn ? picked[0] || norm : norm}
@@ -154,21 +198,44 @@ function LocalOptionRow({
         {(norm ? pathology : options).map((o) => {
           const on = pathologyOn.some((s) => same(s, o));
           const shown = pathologyOn.find((s) => same(s, o)) || o;
+          const idx = options.findIndex((opt) => same(opt, o));
+          const kids = on && idx >= 0 ? item.optionSubs?.[idx] || [] : [];
+          const chosen = kidsOf(o);
           return (
-            <button
+            <span
               key={o}
-              type="button"
-              title={on ? "Убрать" : "Добавить к выбранным"}
-              className={`rounded-full px-2 py-0.5 text-xs ${
-                on ? (norm ? "bg-danger-soft font-medium text-danger" : "bg-teal-soft font-medium text-teal") : "border border-line bg-paper"
-              }`}
-              onClick={() => {
-                const next = on ? pathologyOn.filter((s) => !same(s, o)) : [...pathologyOn, o];
-                setPathology(next);
-              }}
+              className={`inline-flex max-w-full flex-wrap items-center gap-1 ${kids.length ? "rounded-md bg-surface px-1 py-0.5" : ""}`}
             >
-              {shown}
-            </button>
+              <button
+                type="button"
+                title={on ? "Убрать" : "Добавить к выбранным"}
+                className={`rounded-full px-2 py-0.5 text-xs ${
+                  on ? (norm ? "bg-danger-soft font-medium text-danger" : "bg-teal-soft font-medium text-teal") : "border border-line bg-paper"
+                }`}
+                onClick={() => {
+                  const next = on ? pathologyOn.filter((s) => !same(s, o)) : [...pathologyOn, o];
+                  setPathology(next);
+                }}
+              >
+                {shown}
+              </button>
+              {kids.map((opt) => {
+                const kidOn = chosen.some((s) => same(s, opt));
+                return (
+                  <button
+                    key={opt}
+                    type="button"
+                    title={kidOn ? `Убрать у «${shown}»` : `К пункту «${shown}»`}
+                    className={`rounded-full px-2 py-0.5 text-[11px] ${
+                      kidOn ? "bg-teal font-medium text-paper" : "border border-dashed border-line bg-paper text-ink-soft"
+                    }`}
+                    onClick={() => toggleKid(shown, opt)}
+                  >
+                    {opt}
+                  </button>
+                );
+              })}
+            </span>
           );
         })}
         {!options.length &&
@@ -213,34 +280,8 @@ function LocalOptionRow({
             </button>
           ))}
       </div>
-      {picked.map((sel) => {
-        const idx = options.findIndex((o) => same(o, sel));
-        const kids = idx >= 0 ? item.optionSubs?.[idx] || [] : [];
-        if (!kids.length) return null;
-        return (
-          <div key={sel} className="mt-1 flex flex-wrap gap-1">
-            {kids.map((opt) => {
-              const on = subs.some((s) => same(s, opt));
-              return (
-                <button
-                  key={`${sel}:${opt}`}
-                  type="button"
-                  className={`rounded-full px-2 py-0.5 text-xs ${on ? "bg-teal text-paper" : "border border-dashed border-line bg-paper"}`}
-                  onClick={() => onSubs(on ? subs.filter((s) => !same(s, opt)) : [...subs, opt])}
-                >
-                  {opt}
-                </button>
-              );
-            })}
-          </div>
-        );
-      })}
       {(() => {
-        const hasKids = picked.some((sel) => {
-          const idx = options.findIndex((o) => same(o, sel));
-          return idx >= 0 && (item.optionSubs?.[idx] || []).length > 0;
-        });
-        const legacy = hasKids || (item.optionSubs || []).some((g) => g.length) ? [] : item.subs || [];
+        const legacy = useOptionSubs ? [] : item.subs || [];
         return legacy.map((group, gi) => (
           <div key={gi} className="mt-1 flex flex-wrap gap-1">
             {group.map((opt) => {
@@ -834,10 +875,24 @@ export function ProtocolPage() {
     writeLocal([...active, pack.id], picks, free);
   };
 
-  const setLocalPickValue = (packId: string, itemId: string, value: string, subs?: string[], values?: string[]) => {
+  const setLocalPickValue = (
+    packId: string,
+    itemId: string,
+    value: string,
+    subs?: string[],
+    values?: string[],
+    subsByValue?: Record<string, string[]> | null,
+  ) => {
     const picks = (session.localPicks || []).map((p) =>
       p.packId === packId && p.itemId === itemId
-        ? { ...p, value, subs: subs ?? p.subs, values: values && values.length > 1 ? values : undefined }
+        ? {
+            ...p,
+            value,
+            subs: subs ?? p.subs,
+            values: values && values.length > 1 ? values : undefined,
+            subsByValue:
+              subsByValue === undefined ? p.subsByValue : subsByValue && Object.keys(subsByValue).length ? subsByValue : undefined,
+          }
         : p,
     );
     writeLocal(session.activeLocalPacks || [], picks, localFree());
@@ -1399,7 +1454,8 @@ export function ProtocolPage() {
                           value={pick?.value || ""}
                           values={pick?.values}
                           subs={pick?.subs || []}
-                          onChange={(v, subs, values) => setLocalPickValue(id, it.id, v, subs, values)}
+                          subsByValue={pick?.subsByValue}
+                          onChange={(v, subs, values, subsByValue) => setLocalPickValue(id, it.id, v, subs, values, subsByValue)}
                           onSubs={(subs) => setLocalPickValue(id, it.id, pick?.value || "", subs, pick?.values)}
                         />
                       );

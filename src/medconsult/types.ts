@@ -280,6 +280,8 @@ export type LocalPick = {
   /** Несколько патологий сразу. Одна или ноль — смотри value. */
   values?: string[];
   subs?: string[];
+  /** Подпункты отдельно у каждой выбранной патологии. Ключ — текст пункта. */
+  subsByValue?: Record<string, string[]>;
 };
 
 export type LocalPack = {

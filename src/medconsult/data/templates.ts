@@ -591,23 +591,47 @@ function lineParts(item: LocalItem, value: string): { label: string; rest: strin
   return { label, rest: v };
 }
 
-export function localLine(item: LocalItem, value: string, subs?: string[], values?: string[]): string {
+function ownSubs(value: string, subsByValue: Record<string, string[]> | undefined): string[] {
+  if (!subsByValue) return [];
+  const key = Object.keys(subsByValue).find((k) => k.toLowerCase() === value.trim().toLowerCase());
+  if (!key) return [];
+  return (subsByValue[key] || []).map((s) => s.trim()).filter(Boolean);
+}
+
+export function localLine(
+  item: LocalItem,
+  value: string,
+  subs?: string[],
+  values?: string[],
+  subsByValue?: Record<string, string[]>,
+): string {
   const list = (values && values.length ? values : value.trim() ? [value] : []).map((s) => s.trim()).filter(Boolean);
-  const extra = (subs || []).map((s) => s.trim()).filter(Boolean);
-  if (!list.length) return extra.join(", ");
-  let base = "";
+  const flat = (subs || []).map((s) => s.trim()).filter(Boolean);
+  const per = subsByValue && Object.keys(subsByValue).length ? subsByValue : undefined;
+  if (!list.length) return flat.join(", ");
   if (list.length === 1) {
     const one = lineParts(item, list[0]);
-    base = [one.label, one.rest].filter(Boolean).join(" ");
-  } else {
-    const parts = list.map((v) => lineParts(item, v));
-    const label = parts.find((p) => p.label)?.label || "";
-    const rests = parts.map((p) => p.rest || (!label ? p.label : "")).filter(Boolean);
-    base = label ? `${label} ${rests.join(", ")}`.replace(/\s+/g, " ").trim() : rests.join(", ");
+    const base = [one.label, one.rest].filter(Boolean).join(" ");
+    const extra = per ? ownSubs(list[0], per) : flat;
+    if (!base) return extra.join(", ");
+    if (!extra.length) return base;
+    return `${base}, ${extra.join(", ")}`;
   }
-  if (!base) return extra.join(", ");
-  if (!extra.length) return base;
-  return `${base}, ${extra.join(", ")}`;
+  const parts = list.map((v) => {
+    const p = lineParts(item, v);
+    const extra = per ? ownSubs(v, per) : [];
+    const rest = [p.rest, ...extra].filter(Boolean).join(" ");
+    return { label: p.label, rest };
+  });
+  const label = parts.find((p) => p.label)?.label || "";
+  const rests = parts.map((p) => p.rest || (!label ? p.label : "")).filter(Boolean);
+  const base = label ? `${label} ${rests.join(", ")}`.replace(/\s+/g, " ").trim() : rests.join(", ");
+  if (!per) {
+    if (!base) return flat.join(", ");
+    if (!flat.length) return base;
+    return `${base}, ${flat.join(", ")}`;
+  }
+  return base;
 }
 
 export function localStatusLines(picks: LocalPick[], packs: LocalPack[], free: string[]): string[] {
@@ -618,7 +642,7 @@ export function localStatusLines(picks: LocalPick[], packs: LocalPack[], free: s
     if (!pack) continue;
     const item = localItems(pack).find((it) => it.id === pick.itemId);
     if (!item) continue;
-    const line = localLine(item, pick.value, pick.subs, pick.values);
+    const line = localLine(item, pick.value, pick.subs, pick.values, pick.subsByValue);
     if (!line || seen.has(line)) continue;
     seen.add(line);
     lines.push(line);
@@ -685,7 +709,7 @@ export function formatLocalStatus(
     for (const it of localItems(pack)) {
       const pick = picks.find((p) => p.packId === id && p.itemId === it.id);
       if (!pick) continue;
-      const line = localLine(it, pick.value, pick.subs, pick.values);
+      const line = localLine(it, pick.value, pick.subs, pick.values, pick.subsByValue);
       if (!line || used.has(line)) continue;
       used.add(line);
       lines.push(line);
