@@ -579,17 +579,32 @@ export function objectivePointsText(points: { label?: string; defaultOption?: st
   return /[.!?…]$/.test(joined) ? joined : `${joined}.`;
 }
 
-export function localLine(item: LocalItem, value: string, subs?: string[]): string {
+function lineParts(item: LocalItem, value: string): { label: string; rest: string } {
   const v = value.trim();
   const label = item.label.trim();
-  let base = "";
-  if (v) {
-    if (!item.options.length) base = v;
-    else if (v.toLowerCase() === label.toLowerCase()) base = label;
-    else if (v.toLowerCase().startsWith(`${label.toLowerCase()} `)) base = v;
-    else base = `${label} ${v}`;
-  }
+  if (!v) return { label: "", rest: "" };
+  if (!item.options.length) return { label: "", rest: v };
+  const low = v.toLowerCase();
+  const lab = label.toLowerCase();
+  if (low === lab) return { label, rest: "" };
+  if (lab && low.startsWith(`${lab} `)) return { label, rest: v.slice(label.length).trim() };
+  return { label, rest: v };
+}
+
+export function localLine(item: LocalItem, value: string, subs?: string[], values?: string[]): string {
+  const list = (values && values.length ? values : value.trim() ? [value] : []).map((s) => s.trim()).filter(Boolean);
   const extra = (subs || []).map((s) => s.trim()).filter(Boolean);
+  if (!list.length) return extra.join(", ");
+  let base = "";
+  if (list.length === 1) {
+    const one = lineParts(item, list[0]);
+    base = [one.label, one.rest].filter(Boolean).join(" ");
+  } else {
+    const parts = list.map((v) => lineParts(item, v));
+    const label = parts.find((p) => p.label)?.label || "";
+    const rests = parts.map((p) => p.rest || (!label ? p.label : "")).filter(Boolean);
+    base = label ? `${label} ${rests.join(", ")}`.replace(/\s+/g, " ").trim() : rests.join(", ");
+  }
   if (!base) return extra.join(", ");
   if (!extra.length) return base;
   return `${base}, ${extra.join(", ")}`;
@@ -603,7 +618,7 @@ export function localStatusLines(picks: LocalPick[], packs: LocalPack[], free: s
     if (!pack) continue;
     const item = localItems(pack).find((it) => it.id === pick.itemId);
     if (!item) continue;
-    const line = localLine(item, pick.value, pick.subs);
+    const line = localLine(item, pick.value, pick.subs, pick.values);
     if (!line || seen.has(line)) continue;
     seen.add(line);
     lines.push(line);
@@ -647,6 +662,7 @@ export function formatLocalStatus(
   packs: LocalPack[],
   activeIds: string[],
   free: string[],
+  packTexts?: Record<string, string>,
 ): string {
   if (!activeIds.length) return free.map((s) => s.trim()).filter(Boolean).join("; ");
   const blocks: string[] = [];
@@ -654,13 +670,22 @@ export function formatLocalStatus(
   for (const id of activeIds) {
     const pack = packs.find((p) => p.id === id);
     if (!pack) continue;
+    if (pack.asText) {
+      const raw = packTexts && Object.prototype.hasOwnProperty.call(packTexts, id) ? packTexts[id] : pack.text || "";
+      const text = raw.trim();
+      if (text && !used.has(text)) {
+        used.add(text);
+        blocks.push(text);
+      }
+      continue;
+    }
     const itemSep = pack.itemSep == null || pack.itemSep === "" ? ", " : pack.itemSep;
     const packSep = pack.packSep == null ? "." : pack.packSep;
     const lines: string[] = [];
     for (const it of localItems(pack)) {
       const pick = picks.find((p) => p.packId === id && p.itemId === it.id);
       if (!pick) continue;
-      const line = localLine(it, pick.value, pick.subs);
+      const line = localLine(it, pick.value, pick.subs, pick.values);
       if (!line || used.has(line)) continue;
       used.add(line);
       lines.push(line);

@@ -216,6 +216,8 @@ export type SessionState = {
   localStatusText?: string;
   activeLocalPacks?: string[];
   localPicks?: LocalPick[];
+  /** Правка текстового шаблона локального статуса на этом приёме. Ключ — id пакета. */
+  localPackTexts?: Record<string, string>;
   studies: StudyEntry[];
   recommendations: string[];
   /** Общие рекомендации без полей лекарства. Идут перед назначениями. */
@@ -275,6 +277,8 @@ export type LocalPick = {
   packId: string;
   itemId: string;
   value: string;
+  /** Несколько патологий сразу. Одна или ноль — смотри value. */
+  values?: string[];
   subs?: string[];
 };
 
@@ -288,6 +292,9 @@ export type LocalPack = {
   itemSep?: string;
   /** После шаблона. По умолчанию «.». Шаблоны и так с новой строки. */
   packSep?: string;
+  /** Весь шаблон одним текстом, без пунктов нормы и патологии. */
+  asText?: boolean;
+  text?: string;
 };
 
 export type Guideline = {

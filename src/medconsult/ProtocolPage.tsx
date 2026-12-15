@@ -74,28 +74,39 @@ function Slot({ order, children }: { order: number; children: ReactNode }) {
 function LocalOptionRow({
   item,
   value,
+  values,
   subs,
   onChange,
   onSubs,
 }: {
   item: LocalItem;
   value: string;
+  values?: string[];
   subs: string[];
-  onChange: (v: string, subs?: string[]) => void;
+  onChange: (v: string, subs?: string[], values?: string[]) => void;
   onSubs: (v: string[]) => void;
 }) {
   const [edit, setEdit] = useState(false);
   const [draft, setDraft] = useState(value);
   const options = item.options.length ? item.options : [];
-  const selected = value.trim();
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const picked = (values?.length ? values : value.trim() ? [value.trim()] : []).map((s) => s.trim()).filter(Boolean);
   const norm = (item.defaultOption != null ? item.defaultOption : options[0] || "").trim();
-  const pathology = norm ? options.filter((o) => o.toLowerCase() !== norm.toLowerCase()) : options;
-  const known = options.some((o) => o.toLowerCase() === selected.toLowerCase()) || (!!norm && selected.toLowerCase() === norm.toLowerCase());
+  const pathology = norm ? options.filter((o) => !same(o, norm)) : options;
+  const pathologyOn = picked.filter((s) => !norm || !same(s, norm));
+  const normOn = !!norm && picked.length > 0 && pathologyOn.length === 0;
 
   function commitEdit() {
     const next = draft.trim();
-    if (next) onChange(next);
+    if (next) onChange(next, []);
     setEdit(false);
+  }
+
+  function setPathology(list: string[]) {
+    const clean = list.map((s) => s.trim()).filter(Boolean);
+    if (!clean.length) onChange(norm || "", []);
+    else if (clean.length === 1) onChange(clean[0], []);
+    else onChange(clean[0], [], clean);
   }
 
   return (
@@ -105,7 +116,7 @@ function LocalOptionRow({
         {norm ? (
           <>
             <span className="text-[10px] tracking-wide text-mute uppercase">норма</span>
-            {selected.toLowerCase() === norm.toLowerCase() && edit ? (
+            {normOn && edit ? (
               <input
                 autoFocus
                 value={draft}
@@ -123,60 +134,40 @@ function LocalOptionRow({
             ) : (
               <button
                 type="button"
-                title={selected.toLowerCase() === norm.toLowerCase() ? "Норма. Нажми — править текст" : "Норма"}
+                title={normOn ? "Норма. Нажми — править текст" : "Вернуть норму"}
                 className={`rounded-full px-2 py-0.5 text-xs ${
-                  selected.toLowerCase() === norm.toLowerCase() ? "bg-teal-soft font-medium text-teal" : "border border-line bg-paper"
+                  normOn ? "bg-teal-soft font-medium text-teal" : "border border-line bg-paper"
                 }`}
                 onClick={() => {
-                  if (selected.toLowerCase() === norm.toLowerCase()) {
-                    setDraft(selected);
+                  if (normOn) {
+                    setDraft(picked[0] || norm);
                     setEdit(true);
                   } else onChange(norm, []);
                 }}
               >
-                {selected.toLowerCase() === norm.toLowerCase() ? selected : norm}
+                {normOn ? picked[0] || norm : norm}
               </button>
             )}
             {pathology.length > 0 && <span className="text-[10px] tracking-wide text-mute uppercase">патология</span>}
           </>
         ) : null}
         {(norm ? pathology : options).map((o) => {
-          const on = selected.toLowerCase() === o.toLowerCase();
-          if (on && edit) {
-            return (
-              <input
-                key={o}
-                autoFocus
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onBlur={commitEdit}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    commitEdit();
-                  }
-                  if (e.key === "Escape") setEdit(false);
-                }}
-                className="min-w-[8rem] rounded-full border border-teal bg-paper px-2 py-0.5 text-xs"
-              />
-            );
-          }
+          const on = pathologyOn.some((s) => same(s, o));
+          const shown = pathologyOn.find((s) => same(s, o)) || o;
           return (
             <button
               key={o}
               type="button"
-              title={on ? "Нажми — править текст" : "Выбрать"}
+              title={on ? "Убрать" : "Добавить к выбранным"}
               className={`rounded-full px-2 py-0.5 text-xs ${
                 on ? (norm ? "bg-danger-soft font-medium text-danger" : "bg-teal-soft font-medium text-teal") : "border border-line bg-paper"
               }`}
               onClick={() => {
-                if (on) {
-                  setDraft(selected);
-                  setEdit(true);
-                } else onChange(o, []);
+                const next = on ? pathologyOn.filter((s) => !same(s, o)) : [...pathologyOn, o];
+                setPathology(next);
               }}
             >
-              {on ? selected : o}
+              {shown}
             </button>
           );
         })}
@@ -201,49 +192,55 @@ function LocalOptionRow({
               type="button"
               className="rounded-full bg-teal-soft px-2 py-0.5 text-xs font-medium text-teal"
               onClick={() => {
-                setDraft(selected || item.label);
+                setDraft(picked[0] || item.label);
                 setEdit(true);
               }}
             >
-              {selected || item.label}
+              {picked[0] || item.label}
             </button>
           ))}
-        {!!options.length && selected && !known && !edit && (
-          <button
-            type="button"
-            className="rounded-full bg-teal-soft px-2 py-0.5 text-xs font-medium text-teal"
-            onClick={() => {
-              setDraft(selected);
-              setEdit(true);
-            }}
-          >
-            {selected}
-          </button>
-        )}
+        {pathologyOn
+          .filter((s) => !options.some((o) => same(o, s)))
+          .map((s) => (
+            <button
+              key={s}
+              type="button"
+              title="Убрать"
+              className="rounded-full bg-danger-soft px-2 py-0.5 text-xs font-medium text-danger"
+              onClick={() => setPathology(pathologyOn.filter((x) => !same(x, s)))}
+            >
+              {s}
+            </button>
+          ))}
       </div>
-      {(() => {
-        const idx = options.findIndex((o) => o.toLowerCase() === selected.toLowerCase());
+      {picked.map((sel) => {
+        const idx = options.findIndex((o) => same(o, sel));
         const kids = idx >= 0 ? item.optionSubs?.[idx] || [] : [];
-        const legacy = (item.optionSubs || []).some((g) => g.length) ? [] : item.subs || [];
-        if (kids.length) {
-          return (
-            <div className="mt-1 flex flex-wrap gap-1">
-              {kids.map((opt) => {
-                const on = subs.some((s) => s.toLowerCase() === opt.toLowerCase());
-                return (
-                  <button
-                    key={opt}
-                    type="button"
-                    className={`rounded-full px-2 py-0.5 text-xs ${on ? "bg-teal text-paper" : "border border-dashed border-line bg-paper"}`}
-                    onClick={() => onSubs(on ? subs.filter((s) => s.toLowerCase() !== opt.toLowerCase()) : [...subs, opt])}
-                  >
-                    {opt}
-                  </button>
-                );
-              })}
-            </div>
-          );
-        }
+        if (!kids.length) return null;
+        return (
+          <div key={sel} className="mt-1 flex flex-wrap gap-1">
+            {kids.map((opt) => {
+              const on = subs.some((s) => same(s, opt));
+              return (
+                <button
+                  key={`${sel}:${opt}`}
+                  type="button"
+                  className={`rounded-full px-2 py-0.5 text-xs ${on ? "bg-teal text-paper" : "border border-dashed border-line bg-paper"}`}
+                  onClick={() => onSubs(on ? subs.filter((s) => !same(s, opt)) : [...subs, opt])}
+                >
+                  {opt}
+                </button>
+              );
+            })}
+          </div>
+        );
+      })}
+      {(() => {
+        const hasKids = picked.some((sel) => {
+          const idx = options.findIndex((o) => same(o, sel));
+          return idx >= 0 && (item.optionSubs?.[idx] || []).length > 0;
+        });
+        const legacy = hasKids || (item.optionSubs || []).some((g) => g.length) ? [] : item.subs || [];
         return legacy.map((group, gi) => (
           <div key={gi} className="mt-1 flex flex-wrap gap-1">
             {group.map((opt) => {
@@ -780,7 +777,7 @@ export function ProtocolPage() {
   const localFree = () => localFreeOf(session);
 
   const localComposedOf = (s: SessionState) =>
-    formatLocalStatus(s.localPicks || [], templates.localPacks, s.activeLocalPacks || [], localFreeOf(s));
+    formatLocalStatus(s.localPicks || [], templates.localPacks, s.activeLocalPacks || [], localFreeOf(s), s.localPackTexts);
 
   const enterLocalText = () => {
     flushLiveText();
@@ -837,9 +834,11 @@ export function ProtocolPage() {
     writeLocal([...active, pack.id], picks, free);
   };
 
-  const setLocalPickValue = (packId: string, itemId: string, value: string, subs?: string[]) => {
+  const setLocalPickValue = (packId: string, itemId: string, value: string, subs?: string[], values?: string[]) => {
     const picks = (session.localPicks || []).map((p) =>
-      p.packId === packId && p.itemId === itemId ? { ...p, value, subs: subs ?? p.subs } : p,
+      p.packId === packId && p.itemId === itemId
+        ? { ...p, value, subs: subs ?? p.subs, values: values && values.length > 1 ? values : undefined }
+        : p,
     );
     writeLocal(session.activeLocalPacks || [], picks, localFree());
   };
@@ -1380,19 +1379,32 @@ export function ProtocolPage() {
               return (
                 <div key={id} className="mt-2 rounded-md border border-line/70 bg-paper px-2 py-1.5">
                   <div className="text-[10px] font-semibold tracking-wide text-mute uppercase">{pack.label}</div>
-                  {localItems(pack).map((it) => {
-                    const pick = (session.localPicks || []).find((x) => x.packId === id && x.itemId === it.id);
-                    return (
-                      <LocalOptionRow
-                        key={it.id}
-                        item={it}
-                        value={pick?.value || ""}
-                        subs={pick?.subs || []}
-                        onChange={(v, subs) => setLocalPickValue(id, it.id, v, subs)}
-                        onSubs={(subs) => setLocalPickValue(id, it.id, pick?.value || "", subs)}
-                      />
-                    );
-                  })}
+                  {pack.asText ? (
+                    <LiveTextarea
+                      value={session.localPackTexts?.[id] ?? pack.text ?? ""}
+                      onChange={(text) =>
+                        setSession({ localPackTexts: { ...(session.localPackTexts || {}), [id]: text } })
+                      }
+                      rows={4}
+                      placeholder="Текст шаблона"
+                      className="mt-1 w-full rounded-md border border-line bg-surface px-2 py-1.5 text-sm"
+                    />
+                  ) : (
+                    localItems(pack).map((it) => {
+                      const pick = (session.localPicks || []).find((x) => x.packId === id && x.itemId === it.id);
+                      return (
+                        <LocalOptionRow
+                          key={it.id}
+                          item={it}
+                          value={pick?.value || ""}
+                          values={pick?.values}
+                          subs={pick?.subs || []}
+                          onChange={(v, subs, values) => setLocalPickValue(id, it.id, v, subs, values)}
+                          onSubs={(subs) => setLocalPickValue(id, it.id, pick?.value || "", subs, pick?.values)}
+                        />
+                      );
+                    })
+                  )}
                 </div>
               );
             })}

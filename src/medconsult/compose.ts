@@ -69,24 +69,13 @@ export function composeBlocks(
 
   const legacyOrder = ["complaints", "anamnesis", "anamnesisVitae", "objective", "status", "diagnosis", "recommendations"];
   const order = session.templateId ? protocolBlockOrder(session.templateId, session.docStd) : legacyOrder;
-  let statusSent = false;
-  const emitStatus = () => {
-    if (statusSent) return;
-    statusSent = true;
-    const showObj = includeStd(session, "objective") || (session.mode === "document" && includeStd(session, "status") && !hidden(session, "objective"));
-    const showLoc = includeStd(session, "status");
-    if (!showObj && !showLoc) return;
-    const obj = showObj ? (session.objective || "").trim() : "";
+  const localBlock = () => {
     const packs = getLocalPacks();
     const generated = new Set(localStatusLines(session.localPicks || [], packs, []));
     const free = (session.localStatus || []).filter((x) => !generated.has(x));
-    const loc = showLoc
-      ? session.localTextMode
-        ? (session.localStatusText || "").trim()
-        : formatLocalStatus(session.localPicks || [], packs, session.activeLocalPacks || [], free)
-      : "";
-    const title = obj && loc ? "Объективный + локальный статус" : obj ? "Объективный статус" : "Локальный статус";
-    push(obj && !loc ? "objective" : "status", title, [obj, loc].filter(Boolean).join("\n"));
+    return session.localTextMode
+      ? (session.localStatusText || "").trim()
+      : formatLocalStatus(session.localPicks || [], packs, session.activeLocalPacks || [], free, session.localPackTexts);
   };
   const who = patientRefWho(_patient);
   const studyLine = (entry: SessionState["studies"][number]) => {
@@ -136,8 +125,10 @@ export function composeBlocks(
       push("anamnesis", "Анамнез заболевания", session.anamnesis);
     } else if (id === "anamnesisVitae" && includeStd(session, "anamnesisVitae")) {
       push("anamnesisVitae", "Предварительный анамнез жизни", session.anamnesisVitae);
-    } else if (id === "objective" || id === "status") {
-      emitStatus();
+    } else if (id === "objective" && includeStd(session, "objective")) {
+      push("objective", "Объективный статус", session.objective);
+    } else if (id === "status" && includeStd(session, "status")) {
+      push("status", "Локальный статус", localBlock());
     } else if (id === "diagnosis" && includeStd(session, "diagnosis")) {
       const dx = [session.diagnosisCode, session.diagnosisTitle].filter(Boolean).join(" ");
       push("diagnosis", "Диагноз", dx);

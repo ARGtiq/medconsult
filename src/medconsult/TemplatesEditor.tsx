@@ -2064,7 +2064,7 @@ function PacksEditor({ packs, onChange }: { packs: LocalPack[]; onChange: (p: Lo
   return (
     <div className="space-y-2">
       <p className="text-xs text-ink-soft">
-        Список названий. Окно не закрывается по клику мимо. У пункта есть норма и варианты патологии.
+        Список названий. Окно не закрывается по клику мимо. У пункта есть норма и несколько патологий. Шаблон можно сделать обычным текстом.
       </p>
       <div className="space-y-1">
         {packs.map((p, i) => (
@@ -2175,13 +2175,39 @@ function PacksEditor({ packs, onChange }: { packs: LocalPack[]; onChange: (p: Lo
               <div className="text-[10px] tracking-wide text-mute uppercase">МКБ</div>
               <IcdCodesField codes={p.codes} onChange={(codes) => patch(i, { codes })} />
             </div>
-            <div className="mt-2">
-              <PointTree
-                normMode
-                points={itemPoints(items)}
-                onChange={(points) => setItems(i, pointsToItems(points))}
-              />
+            <div className="mt-2 flex gap-1">
+              <button
+                type="button"
+                className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${p.asText ? "border border-line bg-surface" : "bg-teal text-paper"}`}
+                onClick={() => patch(i, { asText: false })}
+              >
+                пункты
+              </button>
+              <button
+                type="button"
+                className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${p.asText ? "bg-teal text-paper" : "border border-line bg-surface"}`}
+                onClick={() => patch(i, { asText: true })}
+              >
+                текст
+              </button>
             </div>
+            {p.asText ? (
+              <textarea
+                value={p.text || ""}
+                onChange={(e) => patch(i, { text: e.target.value, asText: true })}
+                rows={6}
+                placeholder="Обычный текст. В протокол встаёт как есть, без пунктов."
+                className="mt-2 w-full rounded-md border border-line bg-surface px-2 py-1 text-sm"
+              />
+            ) : (
+              <div className="mt-2">
+                <PointTree
+                  normMode
+                  points={itemPoints(items)}
+                  onChange={(points) => setItems(i, pointsToItems(points))}
+                />
+              </div>
+            )}
           </div>
         );
         if (typeof document === "undefined") return editor;

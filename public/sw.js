@@ -1,4 +1,4 @@
-const CACHE = "medconsult-v163";
+const CACHE = "medconsult-v164";
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
