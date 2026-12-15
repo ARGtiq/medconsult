@@ -145,8 +145,8 @@ export function Typeahead({
       return;
     }
     if (e.key === " ") {
-      // Пока пункт подсвечен стрелками, Chrome забирает пробел на выбор.
-      if (!open || !armed) return;
+      // Список открыт — Chrome отдаёт пробел пункту, а не полю. Особенно в конце строки.
+      if (!open || items.length === 0) return;
       e.preventDefault();
       const el = e.currentTarget;
       const start = el.selectionStart ?? value.length;

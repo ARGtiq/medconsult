@@ -517,9 +517,14 @@ export function allStudiesLive(): StudyDef[] {
   return [...rest, ...qStudies].filter((s) => !hidden.has(s.key));
 }
 
+export function studyBaseKey(key: string) {
+  return key === "custom_lab" || key.startsWith("custom_lab__") ? "custom_lab" : key;
+}
+
 export function getStudyLive(key: string): StudyDef | null {
-  const fromLive = allStudiesLive().find((s) => s.key === key);
-  return fromLive || seedStudy(key);
+  const base = studyBaseKey(key);
+  const fromLive = allStudiesLive().find((s) => s.key === base);
+  return fromLive || seedStudy(base);
 }
 
 export function findStudyByChip(text: string): StudyDef | null {

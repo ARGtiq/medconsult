@@ -647,8 +647,11 @@ export const useAppStore = create<AppStore>((set, get) => ({
 
   addStudy(key) {
     const session = get().session;
-    const def = getStudyLive(key);
-    if (session.studies.some((s) => s.key === key)) {
+    const repeatCustom =
+      key === "custom_lab" && session.studies.some((s) => s.key === "custom_lab" || s.key.startsWith("custom_lab__"));
+    const storeKey = repeatCustom ? `custom_lab__${uid("s")}` : key;
+    const def = getStudyLive(storeKey);
+    if (!repeatCustom && session.studies.some((s) => s.key === storeKey)) {
       if (def?.category === "questionnaire") {
         get().addStudyInstance(key);
         const next = { ...get().session, openSection: key };
@@ -658,9 +661,9 @@ export const useAppStore = create<AppStore>((set, get) => ({
       }
       return;
     }
-    const prevInst = findPreviousStudy(get().visits, session.patientId, key, get().patients);
+    const prevInst = repeatCustom ? undefined : findPreviousStudy(get().visits, session.patientId, storeKey, get().patients);
     const fieldsOff = get().settings.studyFieldsDefault === "off";
-    const entry = blankStudyEntry(key, { def, prevInst, fieldsOff });
+    const entry = blankStudyEntry(storeKey, { def, prevInst, fieldsOff });
     const studies = [...session.studies, entry];
     const mode: SessionState["mode"] =
       session.mode === "consult" || session.mode === "consult_study"
@@ -668,7 +671,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
         : session.mode === "document"
           ? "document"
           : "study";
-    const next = { ...session, studies, mode, openSection: key };
+    const next = { ...session, studies, mode, openSection: storeKey };
     persistSession(next);
     set({ session: next });
     if (prevInst) get().setToast("Подставил прошлый результат под поля");

@@ -23,7 +23,7 @@ import {
 } from "./data/studies";
 import type { StudyDef, StudyEntry, StudyExtra, StudyField } from "./types";
 import { useTemplates } from "./data/templates";
-import { allStudiesLive, getStudyLive, icdMatches } from "./live";
+import { allStudiesLive, getStudyLive, icdMatches, studyBaseKey } from "./live";
 import { store as legacyStore } from "@/legacy/lib/store";
 import { scaleFromStudyKey, studyKeyForScale } from "./data/questionnaires";
 import { QuestionnaireForm } from "./QuestionnaireForm";
@@ -372,7 +372,8 @@ export function StudyCard({ studyKey }: { studyKey: string }) {
   const side = entry.side === "l" ? "l" : "r";
   const selected = openSection === studyKey;
   const open = !blocksAsSpoiler || selected;
-  const customTitle = studyKey === "custom_lab" ? (entry.instances[0]?.fields.title || "").trim() : "";
+  const customTitle =
+    studyBaseKey(studyKey) === "custom_lab" ? (entry.instances[0]?.fields.title || "").trim() : "";
   const previous = entry.previous;
   const prevRaw0 = previous ? (lateral ? sideView(previous, side).fields : previous.fields) : null;
   const prevRaw = prevRaw0 && lateral ? seedDefaultValues(def, prevRaw0) : prevRaw0;
@@ -919,6 +920,10 @@ export function PlusStudyButton() {
   function choose(i: number) {
     const s = filtered[i];
     if (!s) return;
+    if (s.key === "custom_lab") {
+      addStudy(s.key);
+      return;
+    }
     const exists = session.studies.some((e) => e.key === s.key);
     if (exists) {
       addStudyInstance(s.key);
@@ -1051,7 +1056,10 @@ export function PlusStudyButton() {
               )}
               {filtered.length === 0 && <p className="px-2 py-3 text-xs text-mute">Ничего не нашлось</p>}
               {filtered.map((s, i) => {
-                const on = session.studies.some((e) => e.key === s.key);
+                const custom = s.key === "custom_lab";
+                const on = custom
+                  ? session.studies.some((e) => e.key === "custom_lab" || e.key.startsWith("custom_lab__"))
+                  : session.studies.some((e) => e.key === s.key);
                 const byIcd =
                   tab === "questionnaire" && dx
                     ? icdMatches(scaleFromStudyKey(s.key, liveScales())?.codes, dx)
@@ -1061,11 +1069,11 @@ export function PlusStudyButton() {
                     key={s.key}
                     type="button"
                     data-idx={i}
-                    disabled={on && s.category !== "questionnaire"}
+                    disabled={on && s.category !== "questionnaire" && !custom}
                     onMouseEnter={() => setIdx(i)}
                     onClick={() => choose(i)}
                     className={`mb-1 w-full rounded-lg border px-2.5 py-2 text-left text-xs font-medium last:mb-0 ${
-                      on
+                      on && !custom
                         ? "border-teal/30 bg-teal-soft text-teal"
                         : i === idx
                           ? "border-teal bg-teal-soft text-teal"
@@ -1081,7 +1089,7 @@ export function PlusStudyButton() {
                     ) : null}
                     {on ? (
                       <span className="font-normal opacity-80">
-                        {s.category === "questionnaire" ? " · контроль" : " · добавлен"}
+                        {custom ? " · ещё один" : s.category === "questionnaire" ? " · контроль" : " · добавлен"}
                       </span>
                     ) : (
                       ""

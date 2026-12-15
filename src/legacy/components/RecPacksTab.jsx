@@ -129,9 +129,9 @@ function SuggestEntry({ entry, onChange, onRemove, placeholder, withSubs = false
 
   function write(kind, patch) {
     const name = kind === 'drug' ? String(patch.name ?? '') : ''
-    const dosage = String(patch.dosage || '').trim()
-    const frequency = String(patch.frequency || '').trim()
-    const duration = String(patch.duration || '').trim()
+    const dosage = String(patch.dosage ?? '')
+    const frequency = String(patch.frequency ?? '')
+    const duration = String(patch.duration ?? '')
     const fromDb = !!patch.fromDb
     const text = kind === 'drug' ? (name.trim() ? rxText({ name, dosage, frequency, duration }) : '') : String(patch.text ?? '')
     onChange({
@@ -209,6 +209,7 @@ function SuggestEntry({ entry, onChange, onRemove, placeholder, withSubs = false
         <AutoResizeTextarea
           className="pack-flat-name"
           compact
+          uncapped
           minRows={1}
           value={shown}
           onChange={(e) => {
@@ -688,6 +689,7 @@ export default function RecPacksTab() {
                       <AutoResizeTextarea
                         className="pack-subtype-name"
                         compact
+                        uncapped
                         minRows={1}
                         value={sub.name}
                         placeholder={`подтип ${i + 1}`}

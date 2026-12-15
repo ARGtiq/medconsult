@@ -1301,6 +1301,31 @@ function ChipLabel({ text, onCommit }: { text: string; onCommit: (next: string) 
   );
 }
 
+function NormField({ value, onCommit }: { value: string; onCommit: (raw: string) => void }) {
+  const [text, setText] = useState(value);
+  const focused = useRef(false);
+  useEffect(() => {
+    if (!focused.current) setText(value);
+  }, [value]);
+  return (
+    <input
+      value={text}
+      onFocus={() => {
+        focused.current = true;
+      }}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={(e) => {
+        focused.current = false;
+        const next = e.currentTarget.value.replace(/[ \t]+/g, " ").trim();
+        setText(next);
+        if (next !== value) onCommit(next);
+      }}
+      placeholder="формулировка нормы"
+      className="mt-0.5 w-full rounded-md border border-line bg-paper px-2 py-1 text-sm normal-case"
+    />
+  );
+}
+
 function PointTree({
   points,
   onChange,
@@ -1455,12 +1480,7 @@ function PointTree({
             <div className="mt-1 ml-4 space-y-1">
               <label className="block text-[10px] tracking-wide text-mute uppercase">
                 норма
-                <input
-                  value={it.defaultOption ?? ""}
-                  onChange={(e) => setNorm(i, e.target.value)}
-                  placeholder="формулировка нормы"
-                  className="mt-0.5 w-full rounded-md border border-line bg-paper px-2 py-1 text-sm normal-case"
-                />
+                <NormField value={it.defaultOption ?? ""} onCommit={(next) => setNorm(i, next)} />
               </label>
               <div className="text-[10px] tracking-wide text-mute uppercase">патология</div>
               <div className="flex flex-col gap-1">
