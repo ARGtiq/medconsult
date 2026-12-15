@@ -495,7 +495,10 @@ export function allStudiesLive(): StudyDef[] {
   const qKeys = new Set(qStudies.map((s) => s.key));
   let hidden = new Set<string>();
   try {
-    hidden = new Set((store.getHiddenStudies?.() as string[]) || []);
+    hidden = new Set([
+      ...((store.getHiddenStudies?.() as string[]) || []),
+      ...((store.getPurgedStudies?.() as string[]) || []),
+    ]);
   } catch {
     hidden = new Set();
   }
@@ -805,7 +808,8 @@ function overlayComputed(def: StudyDef): StudyDef {
       });
     }
   }
-  return { ...def, fields: [...byKey.values()] };
+  const group = typeof def.group === "string" ? def.group.trim() : (seed.group || "").trim();
+  return { ...def, group: group || undefined, fields: [...byKey.values()] };
 }
 
 export function drugLine(d: { name: string; dose?: string; dosage?: string; frequency?: string; duration?: string; text?: string }) {

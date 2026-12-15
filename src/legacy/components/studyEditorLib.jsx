@@ -74,6 +74,7 @@ export function blankForm() {
     lateral: false,
     presets: [],
     sideWords: {},
+    group: '',
   }
 }
 
@@ -473,7 +474,7 @@ export function presetByKey(key) {
 
 export function listedStudies() {
   const live = store.getAllStudies() || []
-  const hidden = new Set(store.getHiddenStudies() || [])
+  const hidden = new Set([...(store.getHiddenStudies() || []), ...(store.getPurgedStudies?.() || [])])
   const keys = new Set(live.map((s) => s.key))
   const extra = STUDIES.filter(
     (s) => s.category !== 'questionnaire' && s.key !== 'questionnaires' && !keys.has(s.key) && !hidden.has(s.key),

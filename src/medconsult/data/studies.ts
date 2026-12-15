@@ -7,6 +7,7 @@ export const STUDIES: StudyDef[] = [
     key: "ta_prostate",
     label: "УЗИ простаты",
     category: "instrumental",
+    group: "УЗИ",
     template:
       "УЗИ предстательной железы от {date}: размеры {length}×{width}×{height} мм, объём {volume} см³, контуры ровные, эхоструктура {echo}. Остаточная моча {residual} мл. Узлы: {nodes}.",
     fields: [
@@ -31,6 +32,7 @@ export const STUDIES: StudyDef[] = [
     key: "trus",
     label: "ТРУЗИ",
     category: "instrumental",
+    group: "УЗИ",
     template:
       "ТРУЗИ предстательной железы от {date}: размеры {length}×{width}×{height} мм, объём {volume} см³, контуры ровные, очаговых изменений не выявлено. Семенные пузырьки не изменены.",
     fields: [
@@ -52,6 +54,7 @@ export const STUDIES: StudyDef[] = [
     key: "kidneys_us",
     label: "УЗИ почек / МП",
     category: "instrumental",
+    group: "УЗИ",
     template:
       "УЗИ почек и мочевого пузыря от {date}: почки расположены типично. Правая — {rightSize} мм, левая — {leftSize} мм. Паренхима {parenchyma} мм. ЧЛС не расширена. Пузырь: объём {bladder} мл, остаточная моча {residual} мл ({residualPct}%).",
     fields: [
@@ -103,6 +106,7 @@ export const STUDIES: StudyDef[] = [
     key: "scrotum_us",
     label: "УЗИ мошонки",
     category: "instrumental",
+    group: "УЗИ",
     template:
       "УЗИ органов мошонки от {date}: правое яичко {rightTestis} мм, левое {leftTestis} мм, эхоструктура однородная, придатки не увеличены, свободной жидкости нет.",
     fields: [
@@ -429,6 +433,7 @@ export function studyMatchesQuery(s: StudyDef, needle: string) {
   if (s.label.toLowerCase().includes(q)) return true;
   if ((s.hint || "").toLowerCase().includes(q)) return true;
   if ((s.category || "").toLowerCase().includes(q)) return true;
+  if ((s.group || "").toLowerCase().includes(q)) return true;
   const group = STUDY_GROUP_LABEL[s.category] || "";
   if (group.toLowerCase().includes(q)) return true;
   return (s.fields || []).some((f) => f.label.toLowerCase().includes(q));
@@ -1080,27 +1085,20 @@ export function formatDeviations(list: Deviation[]) {
     .join(". ");
 }
 
-function withFieldNote(text: string, note?: string): string {
-  const n = (note || "").trim();
-  const body = (text || "").trim();
-  if (!body || !n) return text;
-  return `${text}{.n}${n}{/.n}`;
+function withFieldNote(text: string, _note?: string): string {
+  return text;
 }
 
-/** Пояснение встаёт в конец строки, а не между значением и единицами. */
+/** Пояснение врача в протокол не попадает. Старые метки {.n} вырезаются. */
 function hoistFieldNotes(text: string): string {
   if (!text || !text.includes("{.n}")) return text;
-  return text.split("\n").map((line) => {
-    if (!line.includes("{.n}")) return line;
-    const notes: string[] = [];
-    const body = line.replace(/\{\.n\}([\s\S]*?)\{\/\.n\}/g, (_, n: string) => {
-      const t = String(n || "").trim();
-      if (t) notes.push(t);
-      return "";
-    }).replace(/[ \t]{2,}/g, " ").replace(/[ \t]+([,.;:])/g, "$1").trim();
-    if (!notes.length) return body;
-    return [body, ...notes.map((n) => `{.n}${n}{/.n}`)].filter(Boolean).join("\n");
-  }).join("\n");
+  return text
+    .replace(/\{\.n\}[\s\S]*?\{\/\.n\}/g, "")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/[ \t]+([,.;:])/g, "$1")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 function fieldShownText(f: StudyField, value: string) {
@@ -1525,6 +1523,46 @@ export function studyProtocolText(
     .map((inst, idx) => fillStudyTemplate(def, inst, idx === 0 ? entry.previous : instances[idx - 1], who, undefined, entry.hiddenSides))
     .filter(Boolean)
     .join(join);
+}
+
+/** Фраза шаблона до «от {date}», иначе короткое название. */
+export function studyTitleFromTemplate(def: StudyDef): string {
+  const t = (def.template || "").trim();
+  const m = t.match(/^([\s\S]+?)\s+от\s+\{date\}/i);
+  const title = (m?.[1] || "").replace(/\s+/g, " ").trim();
+  return title || def.label;
+}
+
+function splitProtocolHead(text: string): { date: string; body: string } | null {
+  const m = text.match(/^[\s\S]+?\sот\s(\d{2}\.\d{2}\.\d{4}(?:\s*\([^)]*\))?)\s*:\s*([\s\S]*)$/);
+  if (!m) return null;
+  return { date: m[1].trim(), body: m[2].trim() };
+}
+
+/** Несколько исследований одной вставки: общая шапка и дальше только тексты. */
+export function bundleProtocolText(rows: { def: StudyDef; text: string }[]): string {
+  const kept = rows.filter((r) => r.def);
+  if (!kept.length) return "";
+  const titles = kept.map((r) => studyTitleFromTemplate(r.def));
+  const parsed = kept.map((r) => {
+    const text = (r.text || "").trim();
+    return { text, head: text ? splitProtocolHead(text) : null };
+  });
+  const dates = parsed.map((p) => p.head?.date || "");
+  const lead = dates.map((d) => d.replace(/\s*\(.*$/, "").trim());
+  const dated = lead.filter(Boolean);
+  const same = dated.length > 0 && dated.every((d) => d === dated[0]);
+  const header = same
+    ? `${titles.join(", ")} от ${dated[0]}`
+    : dated.length
+      ? kept.map((_, i) => (dates[i] ? `${titles[i]} от ${dates[i]}` : titles[i])).join(", ")
+      : titles.join(", ");
+  const bodies = parsed
+    .map((p) => (p.head ? p.head.body : p.text).trim())
+    .filter(Boolean);
+  if (!bodies.length) return header;
+  const sep = bodies.some((b) => b.includes("\n")) ? "\n" : " ";
+  return `${header}: ${bodies.join(sep)}`;
 }
 
 function fillDatedSeries(

@@ -107,6 +107,30 @@ export function SettingsPage() {
             <p className="mt-1 text-xs text-ink-soft">
               Спойлер со всеми значениями вне нормы. Выкл — не показывать ни на станке, ни в Медлок.
             </p>
+            <p className="mt-3 text-sm">Показатели при добавлении исследования</p>
+            <div className="mt-1 flex gap-1">
+              {(
+                [
+                  ["on", "включены"],
+                  ["off", "выключены"],
+                ] as const
+              ).map(([id, label]) => {
+                const on = (settings.studyFieldsDefault || "on") === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    className={`rounded-md px-2 py-1 text-xs ${on ? "bg-teal text-paper" : "border border-line bg-paper text-ink-soft"}`}
+                    onClick={() => setSettings({ studyFieldsDefault: id })}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-1 text-xs text-ink-soft">
+              Включены — лишние скрываешь кликом по названию. Выключены — в протокол попадает только то, что включишь.
+            </p>
             <label className="mt-3 flex items-center gap-2 text-sm">
               <input
                 type="checkbox"

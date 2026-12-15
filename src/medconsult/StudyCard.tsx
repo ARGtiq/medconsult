@@ -433,6 +433,9 @@ export function StudyCard({ studyKey }: { studyKey: string }) {
         onClick={() => setSession({ openSection: selected ? null : studyKey })}
       >
         <h4 className="text-sm font-medium">{customTitle || def.label}</h4>
+        {entry.bundleLabel ? (
+          <span className="rounded bg-paper px-1.5 text-[10px] text-mute">группа {entry.bundleLabel}</span>
+        ) : null}
         {previous?.date && (
           <span className="rounded bg-teal-soft px-1.5 text-[10px] font-semibold text-teal">было {previous.date}</span>
         )}
@@ -650,7 +653,7 @@ export function StudyCard({ studyKey }: { studyKey: string }) {
                   const was = idx === 0 && prevFields ? (prevFields[f.key] || "").trim() : "";
                   const bad = fieldAbnormal(value, f.normal, f, fields, who);
                   const omitted = shown.omit.includes(f.key);
-                  const pickable = !f.computed;
+                  const pickable = true;
                   const wide = f.long || f.kind === "select" || f.kind === "multi" || f.kind === "groups" || !!f.showIf;
                   const share =
                     f.refOf && f.refOfMode !== "value" && !f.computed
@@ -679,7 +682,8 @@ export function StudyCard({ studyKey }: { studyKey: string }) {
                           }}
                         >
                           {f.label}
-                          {pickable ? (omitted ? " · нет" : " · в текст") : f.computed ? " · формула" : ""}
+                          {omitted ? " · нет" : " · в текст"}
+                          {f.computed ? " · формула" : ""}
                         </button>
                         <button
                           type="button"
@@ -728,6 +732,7 @@ export function StudyCard({ studyKey }: { studyKey: string }) {
                       )}
                         </>
                       )}
+                      {f.note ? <p className="mt-0.5 text-[10px] leading-snug text-ink-soft">{f.note}</p> : null}
                     </div>
                   );
                 })}
@@ -820,10 +825,13 @@ export function PlusStudyButton() {
   const [q, setQ] = useState("");
   const [idx, setIdx] = useState(0);
   const [tab, setTab] = useState<(typeof STUDY_GROUP_ORDER)[number]>("lab");
+  const [groupOpen, setGroupOpen] = useState<string | null>(null);
+  const [picked, setPicked] = useState<Record<string, boolean>>({});
   const btnRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ top: 0, left: 0, maxH: 280, width: 280 });
-  const { session, addStudy, addStudyInstance } = useAppStore();
+  const { session, addStudy, addStudyInstance, addStudyBundle, setSettings } = useAppStore();
+  const fieldsOn = useAppStore((s) => s.settings.studyFieldsDefault !== "off");
   const templates = useTemplates();
   const studies = useMemo(() => allStudiesLive(), [templates.questionnaires]);
   const dx = session.diagnosisCode;
@@ -844,6 +852,20 @@ export function PlusStudyButton() {
     }
     return list;
   }, [studies, tab, q, dx]);
+  const groups = useMemo(() => {
+    const map = new Map<string, typeof studies>();
+    const qn = q.trim().toLowerCase();
+    for (const s of studies) {
+      const name = (s.group || "").trim();
+      if (!name) continue;
+      const groupHit = !!qn && name.toLowerCase().includes(qn);
+      if (qn && !groupHit && !studyMatchesQuery(s, q)) continue;
+      const bucket = map.get(name) || [];
+      bucket.push(s);
+      map.set(name, bucket);
+    }
+    return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0], "ru"));
+  }, [studies, q]);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -905,6 +927,15 @@ export function PlusStudyButton() {
     addStudy(s.key);
   }
 
+  function insertGroup(name: string, members: (typeof studies)[number][]) {
+    const keys = members.filter((s) => picked[s.key]).map((s) => s.key);
+    if (!keys.length) return;
+    addStudyBundle(keys, name);
+    setOpen(false);
+    setGroupOpen(null);
+    setPicked({});
+  }
+
   return (
     <div className="relative">
       <button
@@ -954,7 +985,7 @@ export function PlusStudyButton() {
                 } else if (e.key === "ArrowUp") {
                   e.preventDefault();
                   setIdx((i) => Math.max(i - 1, 0));
-                } else if (e.key === "Enter") {
+                } else if (e.key === "Enter" && !groupOpen) {
                   e.preventDefault();
                   choose(idx);
                 }
@@ -962,7 +993,62 @@ export function PlusStudyButton() {
               placeholder={`Найти · ${STUDY_GROUP_LABEL[tab]}  ↑↓ Enter`}
               className="shrink-0 border-b border-line bg-paper px-2.5 py-2 text-sm outline-none"
             />
+            <button
+              type="button"
+              title={fieldsOn ? "Сейчас все показатели сразу в протоколе. Лишние скрываешь кликом." : "Сейчас показатели выключены. Включаешь только нужные."}
+              className="shrink-0 border-b border-line px-2.5 py-1.5 text-left text-[11px] text-ink-soft"
+              onClick={() => setSettings({ studyFieldsDefault: fieldsOn ? "off" : "on" })}
+            >
+              показатели по умолчанию: <b className="text-teal">{fieldsOn ? "включены" : "выключены"}</b>
+            </button>
             <div className="min-h-0 flex-1 overflow-auto p-1.5">
+              {groups.length > 0 && (
+                <div className="mb-1.5">
+                  <p className="px-1 pb-1 text-[10px] font-semibold tracking-wide text-mute uppercase">Группы</p>
+                  {groups.map(([name, members]) => {
+                    const openGroup = groupOpen === name;
+                    const chosen = members.filter((s) => picked[s.key]).length;
+                    return (
+                      <div key={name} className="mb-1 rounded-lg border border-line bg-paper">
+                        <button
+                          type="button"
+                          className="flex w-full items-center gap-2 px-2.5 py-2 text-left text-xs font-medium text-ink"
+                          onClick={() => {
+                            setGroupOpen(openGroup ? null : name);
+                            setPicked({});
+                          }}
+                        >
+                          <span className="min-w-0 flex-1">{name}</span>
+                          <span className="text-[10px] font-normal text-mute">{members.length}</span>
+                        </button>
+                        {openGroup && (
+                          <div className="border-t border-line px-2 py-1.5">
+                            {members.map((s) => (
+                              <label key={s.key} className="flex items-start gap-2 py-1 text-xs text-ink">
+                                <input
+                                  type="checkbox"
+                                  className="mt-0.5"
+                                  checked={!!picked[s.key]}
+                                  onChange={() => setPicked((prev) => ({ ...prev, [s.key]: !prev[s.key] }))}
+                                />
+                                <span>{s.label}</span>
+                              </label>
+                            ))}
+                            <button
+                              type="button"
+                              disabled={!chosen}
+                              className="mt-1 w-full rounded-md bg-teal px-2 py-1.5 text-xs font-semibold text-paper disabled:opacity-40"
+                              onClick={() => insertGroup(name, members)}
+                            >
+                              Вставить выбранные{chosen ? ` (${chosen})` : ""}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
               {filtered.length === 0 && <p className="px-2 py-3 text-xs text-mute">Ничего не нашлось</p>}
               {filtered.map((s, i) => {
                 const on = session.studies.some((e) => e.key === s.key);

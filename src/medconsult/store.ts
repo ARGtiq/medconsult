@@ -35,6 +35,7 @@ export const defaultSettings = (): SettingsState => ({
   studyDeviations: true,
   diagnosisAbovePreview: false,
   infoOnHover: false,
+  studyFieldsDefault: "on",
   openRouterKey: "",
   aiModel: "openai/gpt-4o-mini",
 });
@@ -393,6 +394,7 @@ type AppStore = {
   setSettings: (patch: Partial<SettingsState>) => void;
   setToast: (msg: string | null) => void;
   addStudy: (key: string) => void;
+  addStudyBundle: (keys: string[], label: string) => void;
   removeStudy: (key: string) => void;
   addStudyInstance: (key: string) => void;
   updateInstance: (key: string, instanceId: string, fields: Record<string, string>, date?: string, omit?: string[]) => void;
@@ -428,6 +430,58 @@ type AppStore = {
   openDrugInfo: (query: string) => void;
   closeDrugInfo: () => void;
 };
+
+function omittedKeys(
+  def: { fields: { key: string; kind?: string }[] } | null | undefined,
+  fieldsOff: boolean,
+): string[] | undefined {
+  if (!fieldsOff || !def) return undefined;
+  const keys = def.fields.filter((f) => f.kind !== "heading" && f.key).map((f) => f.key);
+  return keys.length ? keys : undefined;
+}
+
+function blankStudyEntry(
+  key: string,
+  opts: {
+    def: ReturnType<typeof getStudyLive>;
+    prevInst?: StudyInstance;
+    fieldsOff: boolean;
+    bundleId?: string;
+    bundleLabel?: string;
+  },
+): StudyEntry {
+  const def = opts.def;
+  const seeded: Record<string, string> = {};
+  if (def) {
+    for (const f of def.fields) {
+      const v = (f.defaultValue || "").trim();
+      if (v && !f.computed) seeded[f.key] = v;
+    }
+  }
+  const fields = def ? applyComputed(def, seeded) : seeded;
+  const omit = omittedKeys(def, opts.fieldsOff);
+  return {
+    key,
+    instances: [
+      {
+        id: uid("i"),
+        date: todayISO(),
+        fields,
+        ...(omit ? { omit } : {}),
+        ...(def?.lateral
+          ? {
+              bySide: {
+                r: { fields: { ...fields }, omit: [...(omit || [])] },
+                l: { fields: { ...fields }, omit: [...(omit || [])] },
+              },
+            }
+          : {}),
+      },
+    ],
+    previous: opts.prevInst ? { ...opts.prevInst, fields: { ...opts.prevInst.fields } } : undefined,
+    ...(opts.bundleId ? { bundleId: opts.bundleId, bundleLabel: opts.bundleLabel } : {}),
+  };
+}
 
 function persistSession(session: SessionState) {
   pendingSession = session;
@@ -572,33 +626,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
       return;
     }
     const prevInst = findPreviousStudy(get().visits, session.patientId, key, get().patients);
-    const seeded: Record<string, string> = {};
-    if (def) {
-      for (const f of def.fields) {
-        const v = (f.defaultValue || "").trim();
-        if (v && !f.computed) seeded[f.key] = v;
-      }
-    }
-    const fields = def ? applyComputed(def, seeded) : seeded;
-    const entry: StudyEntry = {
-      key,
-      instances: [
-        {
-          id: uid("i"),
-          date: todayISO(),
-          fields,
-          ...(def?.lateral
-            ? {
-                bySide: {
-                  r: { fields: { ...fields }, omit: [] },
-                  l: { fields: { ...fields }, omit: [] },
-                },
-              }
-            : {}),
-        },
-      ],
-      previous: prevInst ? { ...prevInst, fields: { ...prevInst.fields } } : undefined,
-    };
+    const fieldsOff = get().settings.studyFieldsDefault === "off";
+    const entry = blankStudyEntry(key, { def, prevInst, fieldsOff });
     const studies = [...session.studies, entry];
     const mode: SessionState["mode"] =
       session.mode === "consult" || session.mode === "consult_study"
@@ -610,6 +639,36 @@ export const useAppStore = create<AppStore>((set, get) => ({
     persistSession(next);
     set({ session: next });
     if (prevInst) get().setToast("Подставил прошлый результат под поля");
+  },
+
+  addStudyBundle(keys, label) {
+    const unique = [...new Set(keys.map((k) => k.trim()).filter(Boolean))];
+    if (!unique.length) return;
+    const session = get().session;
+    const bundleId = uid("b");
+    const bundleLabel = label.trim() || "группа";
+    const fieldsOff = get().settings.studyFieldsDefault === "off";
+    let studies = session.studies.map((s) =>
+      unique.includes(s.key) ? { ...s, bundleId, bundleLabel } : s,
+    );
+    let seededPrev = false;
+    for (const key of unique) {
+      if (studies.some((s) => s.key === key)) continue;
+      const def = getStudyLive(key);
+      const prevInst = findPreviousStudy(get().visits, session.patientId, key, get().patients);
+      if (prevInst) seededPrev = true;
+      studies = [...studies, blankStudyEntry(key, { def, prevInst, fieldsOff, bundleId, bundleLabel })];
+    }
+    const mode: SessionState["mode"] =
+      session.mode === "consult" || session.mode === "consult_study"
+        ? "consult_study"
+        : session.mode === "document"
+          ? "document"
+          : "study";
+    const next = { ...session, studies, mode, openSection: unique[unique.length - 1] };
+    persistSession(next);
+    set({ session: next });
+    if (seededPrev) get().setToast("Подставил прошлый результат под поля");
   },
 
   removeStudy(key) {
@@ -634,7 +693,25 @@ export const useAppStore = create<AppStore>((set, get) => ({
         id: uid("i"),
       });
       if (built.copied) copied = true;
-      return { ...s, instances: [...s.instances, built.instance] };
+      let instance = built.instance;
+      if (!built.copied && get().settings.studyFieldsDefault === "off") {
+        const omit = omittedKeys(def, true);
+        if (omit) {
+          instance = {
+            ...instance,
+            omit,
+            ...(def?.lateral
+              ? {
+                  bySide: {
+                    r: { fields: { ...(instance.bySide?.r?.fields || instance.fields) }, omit: [...omit] },
+                    l: { fields: { ...(instance.bySide?.l?.fields || {}) }, omit: [...omit] },
+                  },
+                }
+              : {}),
+          };
+        }
+      }
+      return { ...s, instances: [...s.instances, instance] };
     });
     const next = { ...session, studies };
     persistSession(next);

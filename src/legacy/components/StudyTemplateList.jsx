@@ -6,7 +6,10 @@ import {
 } from './studyEditorLib'
 
 export function StudyTemplateList(props) {
-  const { builtinKeys, duplicate, hidden, listTab, openEdit, remove, restore, setListTab, studies, vitae } = props
+  const {
+    builtinKeys, duplicate, hidden, archived, listTab, openEdit, remove, restore, restoreArchived,
+    purgeArchived, purgeHidden, setListTab, studies, vitae,
+  } = props
   return (
     <>
       <div className="drug-db-list">
@@ -79,15 +82,33 @@ export function StudyTemplateList(props) {
           })}
       </div>
 
-      {!vitae && hidden.length > 0 && (
+      {!vitae && (hidden.length > 0 || (archived || []).length > 0) && (
         <div className="drug-db-list">
-          <h4>Скрытые предустановленные ({hidden.length})</h4>
+          <h4>Архив ({hidden.length + (archived || []).length})</h4>
           {hidden.map((key) => (
-            <div key={key} className="drug-db-card">
+            <div key={`h-${key}`} className="drug-db-card">
               <div className="drug-db-card-top">
                 <strong>{presetByKey(key)?.label || key}</strong>
+                <span className="drug-db-group">предустановленное</span>
                 <button type="button" className="btn-secondary btn-small" onClick={() => restore(key)}>
                   Вернуть
+                </button>
+                <button type="button" className="remove-btn" title="Удалить окончательно" onClick={() => purgeHidden(key)}>
+                  ×
+                </button>
+              </div>
+            </div>
+          ))}
+          {(archived || []).map((s) => (
+            <div key={`a-${s.key}`} className="drug-db-card">
+              <div className="drug-db-card-top">
+                <strong>{s.label || s.key}</strong>
+                <span className="drug-db-group">удалённое</span>
+                <button type="button" className="btn-secondary btn-small" onClick={() => restoreArchived(s.key)}>
+                  Вернуть
+                </button>
+                <button type="button" className="remove-btn" title="Удалить окончательно" onClick={() => purgeArchived(s.key)}>
+                  ×
                 </button>
               </div>
             </div>

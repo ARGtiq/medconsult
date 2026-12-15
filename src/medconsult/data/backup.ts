@@ -262,6 +262,8 @@ const LEGACY_GROUPS: Record<string, string[]> = {
     "diagnosisDrugLinks",
     "customStudies",
     "hiddenStudies",
+    "archivedStudies",
+    "purgedStudies",
     "vitaeTemplates",
     "vitaeDefaultKey",
     "treatmentSchemes",

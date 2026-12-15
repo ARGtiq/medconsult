@@ -192,7 +192,7 @@ export function StudyFieldList(props) {
                               <AutoResizeTextarea
                                 compact
                                 minRows={1}
-                                placeholder="пояснение под пунктом, мелким шрифтом"
+                                placeholder="пояснение врачу, только в станке"
                                 value={f.note}
                                 onChange={(e) => updateField(idx, { note: e.target.value })}
                               />

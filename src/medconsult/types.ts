@@ -38,7 +38,7 @@ export type StudyField = {
   before?: string;
   /** Текст после введённого значения в протоколе. */
   after?: string;
-  /** Мелкое пояснение под пунктом в протоколе. */
+  /** Мелкое пояснение врачу. Видно только в станке, в протокол не пишется. */
   note?: string;
   formula?: string;
   refOp?: "lt" | "lte" | "gt" | "gte" | "range" | "eq";
@@ -79,6 +79,8 @@ export type StudyDef = {
   sideWords?: Record<string, { r: string; l: string }>;
   /** Готовые наборы значений, например по диагнозу. */
   presets?: StudyPreset[];
+  /** Группа в «+ обследование», например «УЗИ». Пустая строка — группа снята. */
+  group?: string;
 };
 
 export type StudyPreset = {
@@ -127,6 +129,9 @@ export type StudyEntry = {
   /** Пол и возраст для референса, если в карточке пациента их нет. */
   refSex?: "m" | "f";
   refAge?: string;
+  /** Общая шапка протокола с другими исследованиями этой вставки. */
+  bundleId?: string;
+  bundleLabel?: string;
 };
 
 export type ExtraBlock = {
@@ -242,6 +247,8 @@ export type SettingsState = {
   diagnosisAbovePreview: boolean;
   /** Всплывашка по наведению на «i», клик всё равно открывает карточку. */
   infoOnHover: boolean;
+  /** При добавлении исследования: показатели сразу в тексте или все скрыты. */
+  studyFieldsDefault: "on" | "off";
   openRouterKey: string;
   aiModel: string;
 };

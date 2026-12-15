@@ -1,5 +1,5 @@
 import { formatPatient, modeLabel, shortName, visitKindLabel } from "./store";
-import { studyProtocolText, collectDeviations, formatDeviations, mergeRefWho, patientRefWho } from "./data/studies";
+import { studyProtocolText, bundleProtocolText, collectDeviations, formatDeviations, mergeRefWho, patientRefWho } from "./data/studies";
 import { formatLocalStatus, getLocalPacks, localStatusLines, protocolBlockOrder } from "./data/templates";
 import { getStudyLive } from "./live";
 import type { Patient, SessionState } from "./types";
@@ -89,15 +89,34 @@ export function composeBlocks(
     push(obj && !loc ? "objective" : "status", title, [obj, loc].filter(Boolean).join("\n"));
   };
   const who = patientRefWho(_patient);
+  const studyLine = (entry: SessionState["studies"][number]) => {
+    if (entry.textMode && (entry.text || "").trim()) return entry.text!.trim();
+    const def = getStudyLive(entry.key);
+    if (!def) return "";
+    return studyProtocolText(def, entry, mergeRefWho(who, entry));
+  };
   const emitStudies = () => {
-    const studyParts = (session.studies || [])
-      .map((entry) => {
-        const def = getStudyLive(entry.key);
-        if (entry.textMode && (entry.text || "").trim()) return entry.text.trim();
-        if (!def) return "";
-        return studyProtocolText(def, entry, mergeRefWho(who, entry));
-      })
-      .filter(Boolean);
+    const list = session.studies || [];
+    const seen = new Set<string>();
+    const studyParts: string[] = [];
+    for (const entry of list) {
+      if (entry.bundleId) {
+        if (seen.has(entry.bundleId)) continue;
+        seen.add(entry.bundleId);
+        const group = list.filter((s) => s.bundleId === entry.bundleId);
+        const rows = group
+          .map((e) => {
+            const def = getStudyLive(e.key);
+            return def ? { def, text: studyLine(e) } : null;
+          })
+          .filter((row): row is { def: NonNullable<ReturnType<typeof getStudyLive>>; text: string } => !!row);
+        const text = bundleProtocolText(rows);
+        if (text) studyParts.push(text);
+        continue;
+      }
+      const text = studyLine(entry);
+      if (text) studyParts.push(text);
+    }
     if (studyParts.length) push("studies", "Обследования", studyParts.join("\n"));
     if (opts?.deviations) {
       const dev = collectDeviations(session.studies || [], getStudyLive, who);

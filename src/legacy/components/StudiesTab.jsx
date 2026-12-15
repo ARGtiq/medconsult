@@ -39,6 +39,7 @@ export default function StudiesTab({ scope = 'studies' }) {
   const vitae = scope === 'vitae'
   const [studies, setStudies] = useState(() => (vitae ? store.getVitaeTemplates() : listedStudies()))
   const [hidden, setHidden] = useState(() => (vitae ? [] : store.getHiddenStudies()))
+  const [archived, setArchived] = useState(() => (vitae ? [] : store.getArchivedStudies()))
   const [form, setForm] = useState(blankForm())
   const [formOpen, setFormOpen] = useState(false)
   const [validationError, setValidationError] = useState('')
@@ -116,6 +117,7 @@ export default function StudiesTab({ scope = 'studies' }) {
   function refresh() {
     setStudies(vitae ? store.getVitaeTemplates() : listedStudies())
     setHidden(vitae ? [] : store.getHiddenStudies())
+    setArchived(vitae ? [] : store.getArchivedStudies())
   }
 
   function openNew() {
@@ -144,6 +146,7 @@ export default function StudiesTab({ scope = 'studies' }) {
       template,
       fields,
       referenceNotes: merged.referenceNotes || '',
+      group: merged.group || '',
       sparse: merged.sparse,
       hint: merged.hint,
       dateFormat: merged.dateFormat || 'ДД.ММ.ГГГГ',
@@ -739,7 +742,7 @@ export default function StudiesTab({ scope = 'studies' }) {
       })
       .filter((p) => p.name || Object.keys(p.values).length || p.omit.length)
     const sideWords = normalizeSideWords(form.sideWords)
-    const payload = { ...form, key, fields, presets, sideWords, sparse: form.sparse, hint: form.hint }
+    const payload = { ...form, key, fields, presets, sideWords, sparse: form.sparse, hint: form.hint, group: String(form.group || '').trim() }
     if (vitae) store.saveVitaeTemplate({ ...payload, category: 'vitae' })
     else store.saveCustomStudy(payload)
     refresh()
@@ -763,14 +766,14 @@ export default function StudiesTab({ scope = 'studies' }) {
       return
     }
     if (vitae) store.deleteVitaeTemplate(study.key)
-    else store.deleteCustomStudy(study.key)
+    else store.archiveStudy(study)
     refresh()
-    showToast(`«${study.label}» удалено`, {
+    showToast(`«${study.label}» в архиве`, {
       type: 'success',
       actionLabel: 'Отменить',
       onAction: () => {
         if (vitae) store.saveVitaeTemplate(study)
-        else store.saveCustomStudy(study)
+        else store.restoreArchivedStudy(study.key)
         refresh()
       },
     })
@@ -797,6 +800,21 @@ export default function StudiesTab({ scope = 'studies' }) {
     refresh()
   }
 
+  function restoreArchived(key) {
+    store.restoreArchivedStudy(key)
+    refresh()
+  }
+
+  function purgeArchived(key) {
+    store.purgeArchivedStudy(key)
+    refresh()
+  }
+
+  function purgeHidden(key) {
+    store.purgeHiddenStudy(key)
+    refresh()
+  }
+
   const fieldTags = (form.fields || []).filter((f) => f && f.kind !== 'heading' && fieldKeyOf(f) && String(f.label || '').trim())
   const presetRow = (form.presets || []).find((p) => p.id === activePreset) || null
   const presetFields = (form.fields || []).filter(
@@ -808,7 +826,7 @@ export default function StudiesTab({ scope = 'studies' }) {
       <p className="settings-note-inline">
         {vitae
           ? 'Шаблоны предварительного анамнеза жизни. Один отмечен по умолчанию и открывается на приёме. Редактор тот же, что у исследований: пункты и текст с тегами. {allergy} и {meds} на приёме берутся из карточки пациента.'
-          : <>Список исследований и их шаблоны текста — общие для всех визитов с типом "Протокол исследований". Своё исследование с тем же ключом, что встроенное, переопределяет его. Предустановленные можно скрыть крестиком и вернуть из блока внизу. В шаблон само встаёт «название - {'{тег}'}», строку можно править. <code>{'{date}'}</code> — дата, <code>{'{summary}'}</code> — заполненные пункты, <code>{'{abnormal}'}</code> — только вне нормы.</>}
+          : <>Список исследований и их шаблоны текста — общие для всех визитов с типом "Протокол исследований". Своё исследование с тем же ключом, что встроенное, переопределяет его. Предустановленные скрываются крестиком, свои уходят в «Архив»: оттуда можно вернуть или стереть окончательно. В шаблон само встаёт «название - {'{тег}'}», строку можно править. <code>{'{date}'}</code> — дата, <code>{'{summary}'}</code> — заполненные пункты, <code>{'{abnormal}'}</code> — только вне нормы. Пояснение пункта видно только в станке, в протокол не пишется.</>}
       </p>
 
       <div className="flex flex-wrap gap-2">
@@ -859,6 +877,14 @@ export default function StudiesTab({ scope = 'studies' }) {
                   <option value="instrumental">Инструментальное</option>
                   <option value="lab">Лабораторное</option>
                 </select>
+                )}
+                {!vitae && (
+                  <input
+                    placeholder="Группа, например УЗИ"
+                    title="В «+ обследование» исследования одной группы вставляются одной шапкой"
+                    value={form.group || ''}
+                    onChange={(e) => setForm((prev) => ({ ...prev, group: e.target.value }))}
+                  />
                 )}
                 {!vitae && (
                   <button
@@ -981,7 +1007,7 @@ export default function StudiesTab({ scope = 'studies' }) {
         </div>
       )}
 
-      <StudyTemplateList builtinKeys={builtinKeys} duplicate={duplicate} hidden={hidden} listTab={listTab} openEdit={openEdit} presetByKey={presetByKey} remove={remove} restore={restore} setListTab={setListTab} studies={studies} vitae={vitae} />
+      <StudyTemplateList builtinKeys={builtinKeys} duplicate={duplicate} hidden={hidden} archived={archived} listTab={listTab} openEdit={openEdit} presetByKey={presetByKey} remove={remove} restore={restore} restoreArchived={restoreArchived} purgeArchived={purgeArchived} purgeHidden={purgeHidden} setListTab={setListTab} studies={studies} vitae={vitae} />
     </div>
   )
 }

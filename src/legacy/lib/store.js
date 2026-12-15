@@ -76,6 +76,8 @@ const NAMESPACES = {
     'diagnosisDrugLinks',
     'customStudies',
     'hiddenStudies',
+    'archivedStudies',
+    'purgedStudies',
     'vitaeTemplates',
     'vitaeDefaultKey',
     'treatmentSchemes',
@@ -176,6 +178,8 @@ function defaultState() {
     // key -> { key, label, category, template, fields[], referenceNotes }
     customStudies: {},
     hiddenStudies: [],
+    archivedStudies: {},
+    purgedStudies: [],
     vitaeTemplates: {},
     vitaeDefaultKey: '',
     // схемы лечения — самостоятельные, не привязаны к коду МКБ насильно:
@@ -1015,6 +1019,7 @@ export const store = {
     const state = readAll()
     const custom = state.customStudies || {}
     const hidden = new Set(state.hiddenStudies || [])
+    const purged = new Set(state.purgedStudies || [])
     // своё исследование с тем же key, что встроенное, переопределяет его —
     // так можно поправить шаблон/нормы built-in исследования, не трогая код
     const byKey = {}
@@ -1026,7 +1031,7 @@ export const store = {
     })
     return Object.values(byKey)
       .map(asStudy)
-      .filter((s) => s && !hidden.has(s.key))
+      .filter((s) => s && !hidden.has(s.key) && !purged.has(s.key))
   },
 
   getHiddenStudies() {
@@ -1045,8 +1050,61 @@ export const store = {
   restoreStudy(key) {
     const state = readAll()
     state.hiddenStudies = (state.hiddenStudies || []).filter((k) => k !== key)
+    state.purgedStudies = (state.purgedStudies || []).filter((k) => k !== key)
     writeAll(state)
     return state.hiddenStudies
+  },
+
+  getArchivedStudies() {
+    return Object.values(readAll().archivedStudies || {})
+  },
+
+  getPurgedStudies() {
+    return [...(readAll().purgedStudies || [])]
+  },
+
+  archiveStudy(study) {
+    const state = readAll()
+    const key = study?.key
+    if (!key) return state.archivedStudies || {}
+    state.archivedStudies = state.archivedStudies || {}
+    state.archivedStudies[key] = { ...study, key, archivedAt: Date.now() }
+    if (state.customStudies) delete state.customStudies[key]
+    writeAll(state)
+    return state.archivedStudies
+  },
+
+  restoreArchivedStudy(key) {
+    const state = readAll()
+    const study = state.archivedStudies?.[key]
+    if (!study) return state.customStudies || {}
+    state.customStudies = state.customStudies || {}
+    const next = { ...study }
+    delete next.archivedAt
+    state.customStudies[key] = next
+    delete state.archivedStudies[key]
+    state.purgedStudies = (state.purgedStudies || []).filter((k) => k !== key)
+    writeAll(state)
+    return state.customStudies
+  },
+
+  purgeArchivedStudy(key) {
+    const state = readAll()
+    if (state.archivedStudies) delete state.archivedStudies[key]
+    if (state.customStudies) delete state.customStudies[key]
+    writeAll(state)
+    return state.archivedStudies || {}
+  },
+
+  purgeHiddenStudy(key) {
+    const state = readAll()
+    state.hiddenStudies = (state.hiddenStudies || []).filter((k) => k !== key)
+    const purged = new Set(state.purgedStudies || [])
+    purged.add(key)
+    state.purgedStudies = [...purged]
+    if (state.archivedStudies) delete state.archivedStudies[key]
+    writeAll(state)
+    return state.purgedStudies
   },
 
   saveCustomStudy(study) {

@@ -28,6 +28,7 @@ export const BUILTIN_STUDIES = [
     key: 'kidneys_us',
     label: 'УЗИ почек',
     category: 'instrumental',
+    group: 'УЗИ',
     template:
       'УЗИ почек и мочевого пузыря от {date}: почки расположены типично. Правая — {rightSize} мм, левая — {leftSize} мм. Паренхима {parenchyma} мм. ЧЛС не расширена. Пузырь: объём {bladder} мл, остаточная моча {residual} мл ({residualPct}%).',
     fields: [
@@ -44,6 +45,7 @@ export const BUILTIN_STUDIES = [
     key: 'bladder_us',
     label: 'УЗИ мочевого пузыря',
     category: 'instrumental',
+    group: 'УЗИ',
     template:
       'УЗИ мочевого пузыря от {date}: объём мочевого пузыря — {volume} мл, стенки не утолщены, содержимое анэхогенное, дополнительных образований не выявлено. Объём остаточной мочи — {residual} мл ({residualPct}%).',
     fields: [
@@ -57,6 +59,7 @@ export const BUILTIN_STUDIES = [
     key: 'trus',
     label: 'ТРУЗИ (трансректальное УЗИ простаты)',
     category: 'instrumental',
+    group: 'УЗИ',
     template:
       'ТРУЗИ предстательной железы от {date}: предстательная железа расположена типично, объём — {volume} см³ ({dimensions} мм), контуры ровные, чёткие, эхоструктура однородная, очаговых изменений не выявлено. Семенные пузырьки не изменены.',
     fields: [
@@ -69,6 +72,7 @@ export const BUILTIN_STUDIES = [
     key: 'scrotum_us',
     label: 'УЗИ органов мошонки',
     category: 'instrumental',
+    group: 'УЗИ',
     template:
       'УЗИ органов мошонки от {date}: яички расположены в мошонке. Правое — {rightTestis} мм, левое — {leftTestis} мм, эхоструктура однородная, придатки не увеличены, свободная жидкость в оболочках не определяется. Кровоток при ЦДК симметричный, не изменён.',
     fields: [
@@ -81,6 +85,7 @@ export const BUILTIN_STUDIES = [
     key: 'ta_prostate',
     label: 'ТА УЗИ простаты (трансабдоминальное)',
     category: 'instrumental',
+    group: 'УЗИ',
     template:
       'Трансабдоминальное УЗИ предстательной железы от {date}: размеры {length}×{width}×{height} мм, объём {volume} см³, контуры ровные, эхоструктура {echo}. Остаточная моча {residual} мл. Узлы: {nodes}.',
     fields: [
