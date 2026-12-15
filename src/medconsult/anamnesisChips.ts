@@ -300,11 +300,7 @@ function ruCount(n: number, one: string, few: string, many: string) {
   return many;
 }
 
-function span(amount: string, unit: AnamnesisDraft["unit"]) {
-  const raw = amount.trim().replace(".", ",");
-  const n = Number(raw.replace(",", "."));
-  if (!Number.isFinite(n) || n <= 0 || !unit) return "";
-  const shown = raw.replace(/,0+$/, "").replace(/,$/, "");
+function unitWord(n: number, unit: AnamnesisDraft["unit"]) {
   const forms = {
     hours: ["час", "часа", "часов"],
     days: ["день", "дня", "дней"],
@@ -312,8 +308,27 @@ function span(amount: string, unit: AnamnesisDraft["unit"]) {
     months: ["месяц", "месяца", "месяцев"],
     years: ["год", "года", "лет"],
   }[unit];
-  if (!Number.isInteger(n)) return `${shown} ${unit === "weeks" ? "недели" : forms[1]}`;
-  return `${shown} ${ruCount(n, forms[0], forms[1], forms[2])}`;
+  if (!forms) return "";
+  if (!Number.isInteger(n)) return unit === "weeks" ? "недели" : forms[1];
+  return ruCount(n, forms[0], forms[1], forms[2]);
+}
+
+function shownAmount(raw: string) {
+  return raw.replace(/,0+$/, "").replace(/,$/, "");
+}
+
+function span(amount: string, unit: AnamnesisDraft["unit"]) {
+  const raw = amount.trim().replace(".", ",").replace(/[–—]/g, "-");
+  if (!unit || !raw) return "";
+  const range = raw.match(/^(\d+(?:,\d+)?)-(\d+(?:,\d+)?)$/);
+  if (range) {
+    const end = Number(range[2].replace(",", "."));
+    if (!Number.isFinite(end) || end <= 0) return "";
+    return `${shownAmount(range[1])}-${shownAmount(range[2])} ${unitWord(end, unit)}`;
+  }
+  const n = Number(raw.replace(",", "."));
+  if (!Number.isFinite(n) || n <= 0) return "";
+  return `${shownAmount(raw)} ${unitWord(n, unit)}`;
 }
 
 function ago(amount: string, unit: AnamnesisDraft["acuteUnit"]) {

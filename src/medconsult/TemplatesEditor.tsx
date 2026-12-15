@@ -1305,10 +1305,12 @@ function PointTree({
   points,
   onChange,
   addLabel = "+ пункт",
+  normMode = false,
 }: {
   points: StatusPoint[];
   onChange: (next: StatusPoint[]) => void;
   addLabel?: string;
+  normMode?: boolean;
 }) {
   const [openOpt, setOpenOpt] = useState<string | null>(null);
   const [openSub, setOpenSub] = useState<string | null>(null);
@@ -1387,9 +1389,26 @@ function PointTree({
     });
   }
 
+  function setNorm(i: number, raw: string) {
+    const cur = points[i];
+    if (!cur) return;
+    const prev = (cur.defaultOption || "").trim().toLowerCase();
+    const normOpt = prev ? cur.options.find((o) => o.text.trim().toLowerCase() === prev) : undefined;
+    const rest = prev ? cur.options.filter((o) => o.text.trim().toLowerCase() !== prev) : cur.options.slice();
+    const trimmed = raw.replace(/\s+/g, " ").trim();
+    const options = trimmed
+      ? [{ text: trimmed, options: normOpt?.options || [] }, ...rest.filter((o) => o.text.trim().toLowerCase() !== trimmed.toLowerCase())]
+      : rest;
+    patch(i, { options, defaultOption: trimmed });
+  }
+
   return (
     <div className="space-y-1.5">
-      <p className="text-[10px] text-ink-soft">↑↓ меняют порядок. Клик по чипу правит текст. «умолч.» — значение по умолчанию.</p>
+      <p className="text-[10px] text-ink-soft">
+        {normMode
+          ? "Норма встаёт в протокол сама. Патология — если на приёме выбрана вместо нормы."
+          : "↑↓ меняют порядок. Клик по чипу правит текст. «умолч.» — значение по умолчанию."}
+      </p>
       {points.map((it, i) => (
         <div key={it.id} className="rounded-md border border-line/70 bg-surface px-2 py-1.5">
           <div className="flex items-start gap-1">
@@ -1419,6 +1438,7 @@ function PointTree({
               placeholder="пункт"
               className="min-w-0 flex-1 rounded-md border border-line bg-paper px-2 py-1 text-sm"
             />
+            {!normMode && (
             <button
               type="button"
               className="shrink-0 rounded-full border border-dashed border-teal/50 px-2 py-0.5 text-[11px] font-medium text-teal"
@@ -1426,11 +1446,119 @@ function PointTree({
             >
               +опция
             </button>
+            )}
             <button type="button" className="text-xs text-danger" onClick={() => onChange(points.filter((_, j) => j !== i))}>
               ×
             </button>
           </div>
-          {(it.options.length > 0 || openOpt === it.id) && (
+          {normMode ? (
+            <div className="mt-1 ml-4 space-y-1">
+              <label className="block text-[10px] tracking-wide text-mute uppercase">
+                норма
+                <input
+                  value={it.defaultOption ?? ""}
+                  onChange={(e) => setNorm(i, e.target.value)}
+                  placeholder="формулировка нормы"
+                  className="mt-0.5 w-full rounded-md border border-line bg-paper px-2 py-1 text-sm normal-case"
+                />
+              </label>
+              <div className="text-[10px] tracking-wide text-mute uppercase">патология</div>
+              <div className="flex flex-col gap-1">
+                {it.options
+                  .map((raw, oi) => ({ raw, oi }))
+                  .filter(({ raw }) => {
+                    const n = (it.defaultOption || "").trim().toLowerCase();
+                    return !n || raw.text.trim().toLowerCase() !== n;
+                  })
+                  .map(({ raw, oi }) => {
+                    const kids = raw.options || [];
+                    const subKey = `${it.id}:${oi}`;
+                    return (
+                      <div key={`${raw.text}:${oi}`}>
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-danger-soft px-2 py-0.5 text-[11px] text-danger">
+                          <ChipLabel text={raw.text} onCommit={(next) => renameOption(i, oi, next)} />
+                          <button type="button" className="text-danger/70" title="Подпункт" onClick={() => setOpenSub((v) => (v === subKey ? null : subKey))}>
+                            +
+                          </button>
+                          <button type="button" className="text-danger/70" onClick={() => dropOption(i, raw.text)}>
+                            ×
+                          </button>
+                        </span>
+                        {(kids.length > 0 || openSub === subKey) && (
+                          <div className="mt-0.5 ml-4 flex flex-wrap items-center gap-1 border-l border-line pl-2">
+                            {kids.map((s, si) => (
+                              <span key={`${s}:${si}`} className="inline-flex items-center gap-0.5 rounded-full border border-line bg-paper px-2 py-0.5 text-[11px]">
+                                <ChipLabel text={s} onCommit={(next) => renameSub(i, oi, si, next)} />
+                                <button
+                                  type="button"
+                                  className="text-mute"
+                                  onClick={() =>
+                                    patch(i, {
+                                      options: it.options.map((x, j) =>
+                                        j === oi ? { ...x, options: (x.options || []).filter((_, k) => k !== si) } : x,
+                                      ),
+                                    })
+                                  }
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            ))}
+                            {openSub === subKey ? (
+                              <input
+                                autoFocus
+                                value={subDraft[subKey] || ""}
+                                onChange={(e) => setSubDraft((d) => ({ ...d, [subKey]: e.target.value }))}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    addSub(i, raw.text, subDraft[subKey] || "", subKey);
+                                  }
+                                  if (e.key === "Escape") setOpenSub(null);
+                                }}
+                                onBlur={() => {
+                                  if ((subDraft[subKey] || "").trim()) addSub(i, raw.text, subDraft[subKey] || "", subKey);
+                                }}
+                                placeholder="подпункт + Enter"
+                                className="w-36 rounded-full border border-line bg-paper px-2 py-0.5 text-[11px]"
+                              />
+                            ) : null}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                {openOpt === it.id ? (
+                  <input
+                    autoFocus
+                    value={optDraft[it.id] || ""}
+                    onChange={(e) => setOptDraft((d) => ({ ...d, [it.id]: e.target.value }))}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        addOption(i, optDraft[it.id] || "");
+                      }
+                      if (e.key === "Escape") setOpenOpt(null);
+                    }}
+                    onBlur={() => {
+                      if ((optDraft[it.id] || "").trim()) addOption(i, optDraft[it.id] || "");
+                    }}
+                    placeholder="патология + Enter"
+                    className="w-40 rounded-full border border-line bg-paper px-2 py-0.5 text-[11px]"
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    className="w-fit rounded-full border border-dashed border-danger/40 px-2 py-0.5 text-[11px] font-medium text-danger"
+                    onClick={() => setOpenOpt(it.id)}
+                  >
+                    + патология
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : null}
+          {!normMode && (it.options.length > 0 || openOpt === it.id) && (
             <div className="mt-1 ml-4 flex flex-col gap-1 border-l border-line pl-2">
               {it.options.map((raw, oi) => {
                 const kids = raw.options || [];
@@ -1534,7 +1662,17 @@ function PointTree({
       <button
         type="button"
         className="text-xs font-medium text-teal"
-        onClick={() => onChange([...points, { id: `pt_${Date.now().toString(36)}`, label: "пункт", options: [] }])}
+        onClick={() =>
+          onChange([
+            ...points,
+            {
+              id: `pt_${Date.now().toString(36)}`,
+              label: "пункт",
+              options: [],
+              ...(normMode ? { defaultOption: "" } : {}),
+            },
+          ])
+        }
       >
         {addLabel}
       </button>
@@ -1551,7 +1689,9 @@ function itemPoints(items: LocalItem[]): StatusPoint[] {
       if (options.length) options[0] = { text: options[0].text, options: [...options[0].options, ...flat] };
       else flat.forEach((text) => options.push({ text, options: [] }));
     }
-    return { id: it.id, label: it.label, options, defaultOption: it.defaultOption || "" };
+    const explicit = it.defaultOption;
+    const seeded = explicit != null ? explicit : it.options[0] || "";
+    return { id: it.id, label: it.label, options, defaultOption: seeded };
   });
 }
 
@@ -1561,7 +1701,7 @@ function pointsToItems(points: StatusPoint[]): LocalItem[] {
     label: p.label,
     options: p.options.map((o) => o.text).filter(Boolean),
     optionSubs: p.options.map((o) => (o.options || []).filter(Boolean)),
-    ...(p.defaultOption ? { defaultOption: p.defaultOption } : {}),
+    defaultOption: p.defaultOption ?? "",
   }));
 }
 
@@ -1904,7 +2044,7 @@ function PacksEditor({ packs, onChange }: { packs: LocalPack[]; onChange: (p: Lo
   return (
     <div className="space-y-2">
       <p className="text-xs text-ink-soft">
-        Список названий. Окно не закрывается по клику мимо. Поле пункта растёт по тексту. «умолч.» выбирается на приёме.
+        Список названий. Окно не закрывается по клику мимо. У пункта есть норма и варианты патологии.
       </p>
       <div className="space-y-1">
         {packs.map((p, i) => (
@@ -1956,7 +2096,7 @@ function PacksEditor({ packs, onChange }: { packs: LocalPack[]; onChange: (p: Lo
               label: "новый пакет",
               codes: [],
               chips: [],
-              items: [{ id: `it_${Date.now().toString(36)}`, label: "пункт", options: ["вариант"] }],
+              items: [{ id: `it_${Date.now().toString(36)}`, label: "пункт", options: ["без особенностей"], defaultOption: "без особенностей" }],
             },
           ]);
           setOpenId(id);
@@ -2017,6 +2157,7 @@ function PacksEditor({ packs, onChange }: { packs: LocalPack[]; onChange: (p: Lo
             </div>
             <div className="mt-2">
               <PointTree
+                normMode
                 points={itemPoints(items)}
                 onChange={(points) => setItems(i, pointsToItems(points))}
               />

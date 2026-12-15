@@ -33,6 +33,29 @@ import { Typeahead } from "./Typeahead";
 import { FieldControl } from "./StudyCard";
 import { EditableChips } from "./EditableChip";
 
+/** «1,5» или диапазон «1-2». */
+function cleanSpanAmount(raw: string) {
+  const v = raw.replace(/\./g, ",").replace(/[–—]/g, "-");
+  let out = "";
+  let hyphen = false;
+  for (const ch of v) {
+    if (ch >= "0" && ch <= "9") {
+      out += ch;
+      continue;
+    }
+    const side = out.slice(out.lastIndexOf("-") + 1);
+    if (ch === "," && side && !side.includes(",") && !side.endsWith(",")) {
+      out += ch;
+      continue;
+    }
+    if (ch === "-" && !hyphen && out && !out.endsWith(",") && !out.endsWith("-")) {
+      out += "-";
+      hyphen = true;
+    }
+  }
+  return out.slice(0, 11);
+}
+
 function QuietInput({
   value,
   onChange,
@@ -943,19 +966,10 @@ export function AnamnesisDisease({
         </button>
         <input
           value={d.amount}
-          onChange={(e) => {
-            const v = e.target.value.replace(".", ",");
-            const clean = v.replace(/[^\d,]/g, "");
-            const cut = clean.indexOf(",");
-            const amount =
-              cut === -1
-                ? clean.slice(0, 4)
-                : `${clean.slice(0, cut).slice(0, 3)},${clean.slice(cut + 1).replace(/,/g, "").slice(0, 2)}`;
-            patch({ amount, onset: "" });
-          }}
-          placeholder="1,5"
-          inputMode="decimal"
-          className="w-16 rounded-md border border-line bg-paper px-1.5 py-0.5 text-sm tabular-nums"
+          onChange={(e) => patch({ amount: cleanSpanAmount(e.target.value), onset: "" })}
+          placeholder="1-2"
+          inputMode="text"
+          className="w-20 rounded-md border border-line bg-paper px-1.5 py-0.5 text-sm tabular-nums"
         />
         {(
           [

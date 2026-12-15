@@ -31,6 +31,7 @@ export function PatientPicker() {
   const [firstName, setFirstName] = useState("");
   const [patronymic, setPatronymic] = useState("");
   const [year, setYear] = useState("");
+  const [sex, setSex] = useState<"" | "m" | "f">("");
   const plusRef = useRef<HTMLButtonElement>(null);
   const queueRef = useRef<HTMLButtonElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -91,12 +92,13 @@ export function PatientPicker() {
           return { lastName: parts[0] || "", firstName: parts[1] || "", patronymic: parts.slice(2).join(" ") };
         })();
     if (!parsed.lastName.trim()) return;
-    addPatient(parsed);
+    addPatient({ ...parsed, year, sex: sex || undefined });
     setFullName("");
     setLastName("");
     setFirstName("");
     setPatronymic("");
     setYear("");
+    setSex("");
     setForm(false);
     setQ("");
   }
@@ -212,6 +214,23 @@ export function PatientPicker() {
                 className="mb-1 w-full rounded-md border border-line bg-paper px-2 py-1 text-sm"
               />
             )}
+            <div className="mb-1 flex gap-1">
+              {(
+                [
+                  ["m", "муж"],
+                  ["f", "жен"],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={`rounded-full px-2 py-0.5 text-xs ${sex === id ? "bg-teal-soft font-medium text-teal" : "border border-line bg-paper"}`}
+                  onClick={() => setSex((v) => (v === id ? "" : id))}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <input
               value={year}
               onChange={(e) => setYear(e.target.value.replace(/\D/g, "").slice(0, 4))}

@@ -550,12 +550,13 @@ export function localItems(pack: { id: string; chips?: string[]; items?: LocalIt
     .map((c, i) => ({ id: `${pack.id}_c${i}`, label: c, options: [] as string[] }));
 }
 
-/** Опция, которая выбирается при вставке. Явная, иначе первая, иначе название пункта. */
+/** Опция, которая выбирается при вставке. Явная норма — даже если её нет в списке. Пустая явная норма ничего не подставляет. Иначе первая, иначе название. */
 export function defaultLocalValue(item: LocalItem): string {
-  const wanted = (item.defaultOption || "").trim();
-  if (wanted) {
+  if (item.defaultOption != null) {
+    const wanted = item.defaultOption.trim();
+    if (!wanted) return "";
     const hit = item.options.find((o) => o.toLowerCase() === wanted.toLowerCase());
-    if (hit) return hit;
+    return hit || wanted;
   }
   return item.options[0] || item.label;
 }

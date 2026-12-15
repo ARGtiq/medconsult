@@ -1,5 +1,5 @@
 import { Copy, Plus, Printer, Eraser, Pencil } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import GuidelinePanel from "@/legacy/components/GuidelinePanel";
 import { RecommendationsBlock, Sec, StudyDrugHints } from "./protocolUi";
 import { checkDrugInteractions, hasApiKey, polishNarrative } from "@/legacy/lib/openrouter";
@@ -36,7 +36,7 @@ import { collectDeviations, patientRefWho } from "./data/studies";
 import { PlusStudyButton, StudyCard, DeviationsSpoiler, FitTextarea, LiveTextarea, flushLiveText } from "./StudyCard";
 import { Typeahead } from "./Typeahead";
 import { formatPatient, useAppStore, workKindOf } from "./store";
-import type { LocalItem, LocalPack, LocalPick, SessionState } from "./types";
+import type { LocalItem, LocalPack, LocalPick, Patient, SessionState } from "./types";
 
 function snapshotProtocol() {
   flushLiveText();
@@ -88,7 +88,9 @@ function LocalOptionRow({
   const [draft, setDraft] = useState(value);
   const options = item.options.length ? item.options : [];
   const selected = value.trim();
-  const known = options.some((o) => o.toLowerCase() === selected.toLowerCase());
+  const norm = (item.defaultOption != null ? item.defaultOption : options[0] || "").trim();
+  const pathology = norm ? options.filter((o) => o.toLowerCase() !== norm.toLowerCase()) : options;
+  const known = options.some((o) => o.toLowerCase() === selected.toLowerCase()) || (!!norm && selected.toLowerCase() === norm.toLowerCase());
 
   function commitEdit() {
     const next = draft.trim();
@@ -99,8 +101,46 @@ function LocalOptionRow({
   return (
     <div className="mt-1">
       <div className="text-xs font-semibold text-ink">{item.label}</div>
-      <div className="mt-1 flex flex-wrap gap-1">
-        {options.map((o) => {
+      <div className="mt-1 flex flex-wrap items-center gap-1">
+        {norm ? (
+          <>
+            <span className="text-[10px] tracking-wide text-mute uppercase">норма</span>
+            {selected.toLowerCase() === norm.toLowerCase() && edit ? (
+              <input
+                autoFocus
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onBlur={commitEdit}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    commitEdit();
+                  }
+                  if (e.key === "Escape") setEdit(false);
+                }}
+                className="min-w-[8rem] rounded-full border border-teal bg-paper px-2 py-0.5 text-xs"
+              />
+            ) : (
+              <button
+                type="button"
+                title={selected.toLowerCase() === norm.toLowerCase() ? "Норма. Нажми — править текст" : "Норма"}
+                className={`rounded-full px-2 py-0.5 text-xs ${
+                  selected.toLowerCase() === norm.toLowerCase() ? "bg-teal-soft font-medium text-teal" : "border border-line bg-paper"
+                }`}
+                onClick={() => {
+                  if (selected.toLowerCase() === norm.toLowerCase()) {
+                    setDraft(selected);
+                    setEdit(true);
+                  } else onChange(norm, []);
+                }}
+              >
+                {selected.toLowerCase() === norm.toLowerCase() ? selected : norm}
+              </button>
+            )}
+            {pathology.length > 0 && <span className="text-[10px] tracking-wide text-mute uppercase">патология</span>}
+          </>
+        ) : null}
+        {(norm ? pathology : options).map((o) => {
           const on = selected.toLowerCase() === o.toLowerCase();
           if (on && edit) {
             return (
@@ -127,7 +167,7 @@ function LocalOptionRow({
               type="button"
               title={on ? "Нажми — править текст" : "Выбрать"}
               className={`rounded-full px-2 py-0.5 text-xs ${
-                on ? "bg-teal-soft font-medium text-teal" : "border border-line bg-paper"
+                on ? (norm ? "bg-danger-soft font-medium text-danger" : "bg-teal-soft font-medium text-teal") : "border border-line bg-paper"
               }`}
               onClick={() => {
                 if (on) {
@@ -230,6 +270,96 @@ function LocalOptionRow({
   );
 }
 
+function ageFromYear(year: string) {
+  if (!/^\d{4}$/.test(year)) return "";
+  const age = new Date().getFullYear() - Number(year);
+  return age > 0 && age < 130 ? String(age) : "";
+}
+
+function PatientCardForm({ patient, onClose }: { patient?: Patient; onClose: () => void }) {
+  const addPatient = useAppStore((s) => s.addPatient);
+  const updatePatient = useAppStore((s) => s.updatePatient);
+  const [fio, setFio] = useState(patient ? `${patient.lastName} ${patient.firstName}`.trim() : "");
+  const [year, setYear] = useState((patient?.dob || "").slice(0, 4));
+  const [sex, setSex] = useState<"" | "m" | "f">(patient?.sex || "");
+
+  function save(e: FormEvent) {
+    e.preventDefault();
+    const parts = fio.trim().split(/\s+/).filter(Boolean);
+    const lastName = parts[0] || "";
+    const firstName = parts.slice(1).join(" ");
+    if (!lastName) return;
+    const age = ageFromYear(year);
+    const sameYear = !!patient?.dob && patient.dob.slice(0, 4) === year;
+    const dob = /^\d{4}$/.test(year) ? (sameYear ? patient?.dob : `${year}-01-01`) : patient?.dob;
+    if (patient) {
+      updatePatient(patient.id, {
+        lastName,
+        firstName,
+        name: fio.trim(),
+        sex: sex || undefined,
+        dob,
+        age: age || patient.age,
+      });
+    } else {
+      addPatient({ lastName, firstName, year, sex: sex || undefined });
+    }
+    const snap = useAppStore.getState().session;
+    const draft = snap.anamnesisDraft;
+    if (draft) {
+      const fromChips = composeAnamnesis(draft, patient?.sex);
+      const next = composeAnamnesis(draft, sex || undefined);
+      if (fromChips && (snap.anamnesis || "").trim() === fromChips.trim() && next !== snap.anamnesis) {
+        useAppStore.getState().setSession({ anamnesis: next });
+      }
+    }
+    onClose();
+  }
+
+  return (
+    <form onSubmit={save} className="rounded-[10px] border border-line bg-surface px-2.5 py-2">
+      <div className="mb-1 text-[10px] font-semibold tracking-wide text-mute uppercase">
+        {patient ? "Карточка пациента" : "Пациент к этому протоколу"}
+      </div>
+      <input
+        autoFocus
+        value={fio}
+        onChange={(e) => setFio(e.target.value)}
+        placeholder="Фамилия Имя Отчество"
+        className="mb-1 w-full rounded-md border border-line bg-paper px-2 py-1 text-sm"
+      />
+      <div className="flex flex-wrap items-center gap-1">
+        <input
+          value={year}
+          onChange={(e) => setYear(e.target.value.replace(/\D/g, "").slice(0, 4))}
+          placeholder="год рождения"
+          inputMode="numeric"
+          className="w-28 rounded-md border border-line bg-paper px-2 py-1 text-sm"
+        />
+        {(
+          [
+            ["m", "муж"],
+            ["f", "жен"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            className={`rounded-full px-2 py-0.5 text-xs ${sex === id ? "bg-teal-soft font-medium text-teal" : "border border-line bg-paper"}`}
+            onClick={() => setSex((v) => (v === id ? "" : id))}
+          >
+            {label}
+          </button>
+        ))}
+        <button type="submit" className="ml-auto rounded-md bg-teal px-2 py-1 text-xs font-semibold text-paper">
+          {patient ? "сохранить" : "привязать"}
+        </button>
+      </div>
+      <p className="mt-1 text-[10px] leading-snug text-mute">Протокол не сбрасывается. Шапка подставит фамилию и возраст.</p>
+    </form>
+  );
+}
+
 function ComplaintFinder({
   complaints,
   rest,
@@ -327,6 +457,7 @@ export function ProtocolPage() {
   const templates = useTemplates();
   const [mobileTab, setMobileTab] = useState<"build" | "preview">("build");
   const [headerOpen, setHeaderOpen] = useState(false);
+  const [cardOpen, setCardOpen] = useState(false);
   const [editPreview, setEditPreview] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [ilBusy, setIlBusy] = useState(false);
@@ -1517,6 +1648,15 @@ export function ProtocolPage() {
         </span>
         <button
           type="button"
+          className={`shrink-0 rounded-md border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${
+            cardOpen ? "border-teal bg-teal-soft text-teal" : "border-line bg-paper text-ink-soft"
+          }`}
+          onClick={() => setCardOpen((v) => !v)}
+        >
+          {patient ? "карточка" : "пациент"}
+        </button>
+        <button
+          type="button"
           title="Копировать шапку"
           className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-md border border-line bg-paper px-2 py-0.5 text-[11px] font-medium whitespace-nowrap"
           onClick={() => {
@@ -1527,6 +1667,7 @@ export function ProtocolPage() {
           <Copy className="size-3" /> шапка
         </button>
       </div>
+      {cardOpen && <PatientCardForm key={patient?.id || "new"} patient={patient} onClose={() => setCardOpen(false)} />}
       {headerOpen && (
         <LiveTextarea
           value={session.headerOverride || header}

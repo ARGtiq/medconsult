@@ -408,7 +408,7 @@ type AppStore = {
   addLocalPhrase: (text: string) => void;
   addRecommendation: (text: string) => void;
   renameList: (field: "complaints" | "localStatus" | "recommendations", next: string[]) => void;
-  addPatient: (input: { lastName: string; firstName: string; patronymic?: string; year?: string }) => Patient;
+  addPatient: (input: { lastName: string; firstName: string; patronymic?: string; year?: string; sex?: "m" | "f" }) => Patient;
   addRecorded: (raw: string) => number;
   updatePatient: (id: string, patch: Partial<Patient>) => void;
   addExtraBlock: (kindId: string, title?: string) => void;
@@ -562,7 +562,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
     let patients = get().patients;
     let session: SessionState;
     const switching = "patientId" in patch && (patch.patientId || "") !== (prev.patientId || "");
-    if (switching) {
+    const attachDraft = switching && !(prev.patientId || "") && !!(patch.patientId || "");
+    if (switching && !attachDraft) {
       patients = persistGlobals(prev, patients);
       const patientId = patch.patientId || "";
       const rest = { ...patch };
@@ -578,6 +579,38 @@ export const useAppStore = create<AppStore>((set, get) => ({
       session = { ...session, ...rest, patientId };
     } else {
       session = { ...prev, ...patch };
+      if (attachDraft) {
+        const p = patients.find((x) => x.id === (patch.patientId || ""));
+        if (p) {
+          const keepVitae = !!(session.anamnesisVitae || "").trim() || vitaeDraftTouched(session.vitaeDraft);
+          if (!keepVitae) {
+            const filled = applyGlobals(session, p);
+            session = {
+              ...session,
+              allergies: session.allergies?.length ? session.allergies : filled.allergies,
+              currentMedications: session.currentMedications?.length ? session.currentMedications : filled.currentMedications,
+              medicationNotes:
+                session.medicationNotes && Object.keys(session.medicationNotes).length
+                  ? session.medicationNotes
+                  : filled.medicationNotes,
+              anamnesisVitae: filled.anamnesisVitae,
+              vitaeDraft: filled.vitaeDraft,
+              vitaeTemplateId: filled.vitaeTemplateId,
+              vitaeFields: filled.vitaeFields,
+              vitaeChipMode: filled.vitaeChipMode,
+            };
+          } else {
+            if (!session.allergies?.length && p.allergies?.length) session = { ...session, allergies: [...p.allergies] };
+            if (!session.currentMedications?.length && p.currentMedications?.length) {
+              session = {
+                ...session,
+                currentMedications: [...p.currentMedications],
+                medicationNotes: { ...(p.globals?.medicationNotes || {}) },
+              };
+            }
+          }
+        }
+      }
     }
     const vitaeTouched =
       "vitaeDraft" in patch ||
@@ -1005,6 +1038,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
       lastName: input.lastName.trim(),
       firstName: first,
       age: calcAge(dob),
+      sex: input.sex,
       name: `${input.lastName.trim()} ${first}`.trim(),
       dob,
       allergies: session.allergies || [],
