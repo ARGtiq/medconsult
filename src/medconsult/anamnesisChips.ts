@@ -10,7 +10,7 @@ export type AnamnesisDraft = {
   acuteUnit: "" | "hours" | "days";
   treated: "" | "no" | "yes";
   drugs: string[];
-  effect: "" | "none" | "temp" | "full" | "worse";
+  effect: "" | "none" | "temp" | "full" | "better" | "worse";
   related: string[];
   relatedOther: string;
   relatedOtherOn: boolean;
@@ -352,9 +352,11 @@ export function composeAnamnesis(raw?: Partial<AnamnesisDraft> | null, sex?: "m"
           ? "эффект временный"
           : d.effect === "full"
             ? "эффект полный"
-            : d.effect === "worse"
-              ? "на фоне лечения стало хуже"
-              : "";
+            : d.effect === "better"
+              ? "на фоне лечения стало лучше"
+              : d.effect === "worse"
+                ? "на фоне лечения стало хуже"
+                : "";
     let bit = "";
     if (who.length && drugs) bit = `${who.join(", ")}, ${took} ${drugs}`;
     else if (who.length) bit = who.join(", ");

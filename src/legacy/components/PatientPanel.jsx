@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react'
 import { store } from '../lib/store'
-import { getAllergyAutocompleteList, DRUG_GROUPS } from '../data/drugSafety'
+import { getAllergyAutocompleteList, DRUG_GROUPS, isBuiltinGroupLabel, looksLikeDrugGroup } from '../data/drugSafety'
 import { showToast } from '../lib/toast'
 import AddDrugToDbModal from './AddDrugToDbModal'
 
@@ -83,12 +83,18 @@ export default function PatientPanel({ patient, onChange, onLoadVisit }) {
     store.savePatient(updated)
     onChange(updated)
     setAllergyInput('')
-    // аллергия обычно указывает конкретный препарат — регистрируем в базе,
-    // чтобы он подтягивался в автоподсказки; названия групп (напр. "пенициллины")
-    // не препараты, их не создаём
-    if (!isKnownGroupLabel(clean) && !store.getDrugInfo(clean)) {
-      store.saveDrugInfo({ name: clean })
+    const low = clean.toLowerCase()
+    const custom = Object.values(store.getCustomGroups() || {}).some((g) => String(g?.label || '').trim().toLowerCase() === low)
+    if (isKnownGroupLabel(clean) || looksLikeDrugGroup(clean)) {
+      if (!custom && !isBuiltinGroupLabel(clean)) store.saveCustomGroup('', { label: clean, drugs: [] })
+      return
     }
+    const isBrand = Object.values(store.getDrugInfoAll() || {}).some((d) =>
+      String(d?.brandNames || '')
+        .split(/[,;]/)
+        .some((b) => b.trim().toLowerCase() === low),
+    )
+    if (!isBrand && !store.getDrugInfo(clean)) store.saveDrugInfo({ name: clean })
   }
 
   function removeAllergy(idx) {

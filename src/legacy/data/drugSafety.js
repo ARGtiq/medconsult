@@ -265,6 +265,16 @@ export function getAllergyAutocompleteList(customGroups = {}, drugDbNames = []) 
   return [...new Set([...groupLabels, ...drugDbNames])]
 }
 
+export function isBuiltinGroupLabel(text) {
+  const n = String(text || '').trim().toLowerCase()
+  if (!n) return false
+  return Object.values(DRUG_GROUPS).some((g) => String(g.label || '').trim().toLowerCase() === n)
+}
+
+export function looksLikeDrugGroup(text) {
+  return /(^|\s)(препараты|средства|группа|антибиотики)($|\s)/i.test(String(text || '').trim())
+}
+
 export function getAlternatives(drugName, customGroups = {}) {
   const group = findGroupByDrug(drugName, customGroups)
   if (!group) return []

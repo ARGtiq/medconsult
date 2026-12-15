@@ -267,7 +267,7 @@ function ComplaintFinder({
     if (q.length < 2) return [];
     const hits = suggestComplaints(q, 12);
     if (hits.some((h) => h.label.toLowerCase() === q.toLowerCase())) return hits;
-    return [...hits, { id: "__as_is__", label: q, hint: "как есть" }];
+    return [{ id: "__as_is__", label: q, hint: "как есть" }, ...hits];
   }, [q]);
   return (
     <>

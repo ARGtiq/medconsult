@@ -152,6 +152,8 @@ declare module "@/legacy/data/drugSafety" {
       };
     }
   >;
+  export function isBuiltinGroupLabel(text: string): boolean;
+  export function looksLikeDrugGroup(text: string): boolean;
 }
 
 declare module "@/legacy/data/mkb10" {

@@ -367,7 +367,10 @@ export function ComplaintOptionMenu({
     }
     if (e.key === "Enter") {
       e.preventDefault();
-      onPick(items[idx] ?? "");
+      const opt = items[idx] ?? "";
+      const already = !!opt && picked.some((p) => p.toLowerCase() === opt.toLowerCase());
+      if (already) onClose();
+      else onPick(opt);
       return;
     }
     if (e.key === "Escape") {
@@ -405,6 +408,13 @@ export function ComplaintOptionMenu({
               aria-selected={on || i === idx}
               onMouseEnter={() => setIdx(i)}
               onMouseDown={(e) => e.preventDefault()}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && on) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onClose();
+                }
+              }}
               onClick={() => onPick(opt)}
               className={`flex w-full items-center gap-2 px-2 py-1.5 text-left text-sm ${
                 i === idx || on ? "bg-teal-soft text-teal" : "hover:bg-paper"
@@ -422,6 +432,13 @@ export function ComplaintOptionMenu({
                       key={s}
                       type="button"
                       onMouseDown={(e) => e.preventDefault()}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && subOn) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          onClose();
+                        }
+                      }}
                       onClick={() => onPickSub(opt, s)}
                       className={`flex w-full items-center gap-2 px-2 py-1 text-left text-xs ${
                         subOn ? "bg-teal-soft text-teal" : "hover:bg-paper"

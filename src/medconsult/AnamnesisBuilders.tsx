@@ -26,6 +26,8 @@ import { useTemplates, addSurgeryPreset, type VitaePreset } from "./data/templat
 import { diseaseHasBody, diseaseKey, findDisease, listDiseases, rememberDisease, type Disease } from "./diseases";
 import { InfoDot, drugMarked } from "./DrugInfo";
 import { searchAllergy, searchDrugs } from "./live";
+import { store as legacy } from "@/legacy/lib/store";
+import { isBuiltinGroupLabel, looksLikeDrugGroup } from "@/legacy/data/drugSafety";
 import { useAppStore } from "./store";
 import { Typeahead } from "./Typeahead";
 import { FieldControl } from "./StudyCard";
@@ -210,6 +212,17 @@ function rememberDrug(raw: string) {
   } catch {
     /* */
   }
+}
+
+function storeGroup(name: string) {
+  if (!name.trim() || groupKnown(name) || isBuiltinGroupLabel(name)) return;
+  ensureGroup(name);
+}
+
+function kindOfHit(label: string, hint?: string): "drug" | "group" | "brand" {
+  if (hint === "торговое") return "brand";
+  if (groupKnown(label) || isBuiltinGroupLabel(label) || looksLikeDrugGroup(label)) return "group";
+  return "drug";
 }
 
 function AboutDot({ title, text }: { title: string; text: string }) {
@@ -691,13 +704,17 @@ function ChipList({
     if (allergy) return searchAllergy(q);
     return searchDrugs(q)
       .slice(0, 10)
-      .map((h) => ({ id: h.name + h.via, label: h.name, hint: h.via, name: h.name }));
+      .map((h) => {
+        const label = h.via === "торговое" && h.writeAs ? h.writeAs : h.name;
+        return { id: `${label}|${h.via}`, label, hint: h.via, name: label };
+      });
   }, [allergy, q]);
-  function commitNamed(name: string, kind?: "drug" | "group" | "text") {
-    if (kind === "drug") rememberDrug(name);
-    else if (kind === "group") ensureGroup(name);
-    else if (kind !== "text") {
-      if (groupKnown(name)) ensureGroup(name);
+  function commitNamed(name: string, kind?: "drug" | "group" | "text" | "brand") {
+    const resolved = kind || kindOfHit(name);
+    if (resolved === "drug") rememberDrug(name);
+    else if (resolved === "group") storeGroup(name);
+    else if (resolved === "ask") {
+      if (groupKnown(name) || isBuiltinGroupLabel(name) || looksLikeDrugGroup(name)) storeGroup(name);
       else if (drugKnown(name)) rememberDrug(name);
     }
     setAdding(true);
@@ -744,10 +761,12 @@ function ChipList({
               value={q}
               onChange={setQ}
               items={hits}
-              onPick={(it) => commitNamed(it.name || it.label)}
+              onPick={(it) => commitNamed(it.label, kindOfHit(it.label, it.hint))}
               onSubmitCustom={(raw) => {
                 const hit = hits.find((h) => h.label.toLowerCase() === raw.toLowerCase() || (h.name || "").toLowerCase() === raw.toLowerCase());
-                if (hit || groupKnown(raw) || drugKnown(raw)) commitNamed(hit?.name || raw);
+                if (hit) commitNamed(hit.label, kindOfHit(hit.label, hit.hint));
+                else if (groupKnown(raw) || isBuiltinGroupLabel(raw) || looksLikeDrugGroup(raw)) commitNamed(raw, "group");
+                else if (drugKnown(raw)) commitNamed(raw, "drug");
                 else setPending(raw);
               }}
               placeholder={placeholder}
@@ -797,13 +816,17 @@ function CardFill({
     if (allergy) return searchAllergy(q);
     return searchDrugs(q)
       .slice(0, 10)
-      .map((h) => ({ id: h.name + h.via, label: h.name, hint: h.via, name: h.name }));
+      .map((h) => {
+        const label = h.via === "торговое" && h.writeAs ? h.writeAs : h.name;
+        return { id: `${label}|${h.via}`, label, hint: h.via, name: label };
+      });
   }, [allergy, q]);
-  function commitNamed(name: string, kind?: "drug" | "group" | "text") {
-    if (kind === "drug") rememberDrug(name);
-    else if (kind === "group") ensureGroup(name);
-    else if (kind !== "text") {
-      if (groupKnown(name)) ensureGroup(name);
+  function commitNamed(name: string, kind?: "drug" | "group" | "text" | "brand") {
+    const resolved = kind || kindOfHit(name);
+    if (resolved === "drug") rememberDrug(name);
+    else if (resolved === "group") storeGroup(name);
+    else if (resolved === "ask") {
+      if (groupKnown(name) || isBuiltinGroupLabel(name) || looksLikeDrugGroup(name)) storeGroup(name);
       else if (drugKnown(name)) rememberDrug(name);
     }
     if (!items.includes(name)) onChange([...items, name]);
@@ -840,10 +863,12 @@ function CardFill({
             value={q}
             onChange={setQ}
             items={hits}
-            onPick={(it) => commitNamed(it.name || it.label)}
+            onPick={(it) => commitNamed(it.label, kindOfHit(it.label, it.hint))}
             onSubmitCustom={(raw) => {
               const hit = hits.find((h) => h.label.toLowerCase() === raw.toLowerCase() || (h.name || "").toLowerCase() === raw.toLowerCase());
-              if (hit || groupKnown(raw) || drugKnown(raw)) commitNamed(hit?.name || raw);
+              if (hit) commitNamed(hit.label, kindOfHit(hit.label, hit.hint));
+              else if (groupKnown(raw) || isBuiltinGroupLabel(raw) || looksLikeDrugGroup(raw)) commitNamed(raw, "group");
+              else if (drugKnown(raw)) commitNamed(raw, "drug");
               else setPending(raw);
             }}
             placeholder={placeholder}
@@ -1101,12 +1126,22 @@ export function AnamnesisDisease({
           <Typeahead
             value={drugQ}
             onChange={setDrugQ}
-            items={hits.map((h) => ({ id: h.name, label: h.name, hint: h.via, name: h.name }))}
+            items={hits.map((h) => {
+              const label = h.via === "торговое" && h.writeAs ? h.writeAs : h.name;
+              return { id: `${label}|${h.via}`, label, hint: h.via, name: label };
+            })}
             onPick={(it) => {
-              if (!d.drugs.includes(it.id)) patch({ drugs: [...d.drugs, it.id] });
+              if (it.hint === "группа" || looksLikeDrugGroup(it.label)) storeGroup(it.label);
+              if (!d.drugs.includes(it.label)) patch({ drugs: [...d.drugs, it.label] });
             }}
             onSubmitCustom={(raw) => {
-              if (!d.drugs.includes(raw)) patch({ drugs: [...d.drugs, raw] });
+              const hit = hits.find(
+                (h) => h.name.toLowerCase() === raw.toLowerCase() || (h.writeAs || "").toLowerCase() === raw.toLowerCase(),
+              );
+              const label = hit?.via === "торговое" && hit.writeAs ? hit.writeAs : raw;
+              if (looksLikeDrugGroup(label) || (hit?.via === "группа")) storeGroup(label);
+              else if (!hit) rememberDrug(label);
+              if (!d.drugs.includes(label)) patch({ drugs: [...d.drugs, label] });
             }}
             placeholder="препарат из базы…  ↑↓ Enter"
             emptyHint="Enter — вписать как есть. i — карточка, если в базе"
@@ -1162,6 +1197,7 @@ export function AnamnesisDisease({
               { id: "none", text: "эффекта нет" },
               { id: "temp", text: "эффект временный" },
               { id: "full", text: "эффект полный" },
+              { id: "better", text: "стало лучше" },
               { id: "worse", text: "стало хуже" },
             ]}
           />

@@ -1,5 +1,6 @@
 import { rxText } from "@/legacy/lib/rx";
 import { store } from "@/legacy/lib/store";
+import { DRUG_GROUPS } from "@/legacy/data/drugSafety";
 import { explicitChips } from "@/legacy/lib/guidelineChips";
 import { getAllMkb10 } from "@/legacy/data/mkb10";
 import { COMPLAINTS, ICD, complaintsForCode } from "./data/catalog";
@@ -823,6 +824,8 @@ export function formatDrugMention(d: {
   frequency?: string;
   duration?: string;
   note?: string;
+  /** Перечислить каждое торговое через запятую, без «и др. аналоги». */
+  brandsExact?: boolean;
 }): DrugMention {
   const name = d.name.trim();
   const form = (d.form || "").trim();
@@ -843,12 +846,20 @@ export function formatDrugMention(d: {
     paren = parts.join(" + ");
   } else {
     head = [form, name].filter(Boolean).join(" ");
-    if (brands.length > 1) paren = `${brands.join(", ")} и др. аналоги`;
-    else if (brands.length === 1) paren = brands[0];
+    if (brands.length > 1 && !d.brandsExact) paren = `${brands.join(", ")} и др. аналоги`;
+    else if (brands.length >= 1) paren = brands.join(", ");
     else if (parts.length === 1) paren = parts[0];
   }
   const text = [head, paren ? `(${paren})` : "", tail, note ? `(${note})` : ""].filter(Boolean).join(" ");
   return { head: head || name, paren, text: text || name };
+}
+
+/** Примечание схемы и короткие побочки/противопоказания — одной скобкой протокола. */
+export function schemeNote(v?: { label?: string; caution?: string } | null): string {
+  const note = (v?.label || "").trim();
+  const caution = (v?.caution || "").trim();
+  if (note && caution) return `${note}; ${caution}`;
+  return note || caution;
 }
 
 function squashDrugName(value: string): string {
@@ -972,11 +983,12 @@ export function parseDrugLine(line: string): { name: string; brand: string; dosa
   if (paren) {
     const inside = paren[1].trim();
     if (inside && !/и др\.\s*аналоги/i.test(inside) && !inside.includes("+")) {
-      const brands = (rec.brandNames || "")
+      const known = (rec.brandNames || "")
         .split(/[,;]/)
         .map((s) => s.trim())
         .filter(Boolean);
-      brand = brands.find((b) => b.toLowerCase() === inside.toLowerCase()) || inside;
+      const bits = inside.split(/[,;]/).map((s) => s.trim()).filter(Boolean);
+      brand = bits.map((bit) => known.find((b) => b.toLowerCase() === bit.toLowerCase()) || bit).join(", ");
     }
   }
   let tail = raw;
@@ -1065,7 +1077,7 @@ export function analogsOf(lineOrName: string): { name: string; line: string }[] 
         dosage: v?.dosage,
         frequency: v?.frequency,
         duration: v?.duration,
-        note: v?.label,
+        note: schemeNote(v),
       }).text,
     });
   };
@@ -1082,7 +1094,7 @@ export function analogsOf(lineOrName: string): { name: string; line: string }[] 
   return out.slice(0, 12);
 }
 
-export type DrugRegimen = { label: string; dosage: string; frequency: string; duration: string };
+export type DrugRegimen = { label: string; dosage: string; frequency: string; duration: string; caution?: string };
 
 export type DrugRecord = {
   name: string;
@@ -1116,8 +1128,9 @@ export function liveDrugRecords(): DrugRecord[] {
           dosage: String(r?.dosage || "").trim(),
           frequency: String(r?.frequency || "").trim(),
           duration: String(r?.duration || "").trim(),
+          caution: String(r?.caution || "").trim(),
         }))
-        .filter((r) => r.label || r.dosage || r.frequency || r.duration);
+        .filter((r) => r.label || r.caution || r.dosage || r.frequency || r.duration);
       const dose = [dosage, frequency, duration].filter(Boolean).join(" ");
       fromDb.push({
         name: d.name,
@@ -1143,8 +1156,12 @@ export function liveDrugRecords(): DrugRecord[] {
 export type DrugHit = {
   line: string;
   name: string;
-  via: "ДВ" | "торговое" | "группа" | "МКБ" | "прочее";
+  via: "ДВ" | "торговое" | "группа" | "МКБ" | "прочее" | "примечание";
   hint: string;
+  /** Схема, чьё примечание совпало с запросом. */
+  regimen?: DrugRegimen;
+  /** Торговое название, которое писать вместо МНН. */
+  writeAs?: string;
 };
 
 function groupCatalog(): { label: string; drugs: string[] }[] {
@@ -1179,17 +1196,42 @@ export function extraOfLine(line: string): string {
   return (rec?.extra || "").trim();
 }
 
+function matchedBrand(brandNames: string, q: string): string {
+  let loose = "";
+  for (const raw of brandNames.split(/[,;]/)) {
+    const brand = raw.trim();
+    if (!brand) continue;
+    const low = brand.toLowerCase();
+    const starts =
+      low.startsWith(q) ||
+      brand
+        .toLowerCase()
+        .split(/[^a-zа-яё0-9+]+/i)
+        .some((w) => w.startsWith(q));
+    if (starts) return brand;
+    if (!loose && low.includes(q)) loose = brand;
+  }
+  return loose;
+}
+
 export function searchDrugs(query: string, diagnosisCode?: string): DrugHit[] {
   const records = liveDrugRecords();
   const q = squashDrugName(query);
   const hits: DrugHit[] = [];
   const seen = new Set<string>();
-  const push = (d: DrugRecord, via: DrugHit["via"], hint: string) => {
-    const key = d.name.toLowerCase();
-    if (!key || seen.has(key)) return;
+  const push = (d: DrugRecord, via: DrugHit["via"], hint: string, regimen?: DrugRegimen, writeAs?: string) => {
+    const key = (writeAs || d.name).toLowerCase();
+    if (!key) return;
+    if (seen.has(key)) {
+      if (regimen) {
+        const existing = hits.find((h) => (h.writeAs || h.name).toLowerCase() === key);
+        if (existing && !existing.regimen) existing.regimen = regimen;
+      }
+      return;
+    }
     seen.add(key);
     const scheme = [d.dosage, d.frequency, d.duration].map((s) => (s || "").trim()).filter(Boolean).join(" · ") || (d.dose || "").trim();
-    hits.push({ line: drugLine(d), name: d.name, via, hint: scheme || hint });
+    hits.push({ line: drugLine(d), name: d.name, via, hint: scheme || hint, regimen, writeAs });
   };
 
   if (!q) {
@@ -1224,10 +1266,8 @@ export function searchDrugs(query: string, diagnosisCode?: string): DrugHit[] {
     if (wordStart(d.name) || d.name.toLowerCase().includes(q)) push(d, "ДВ", d.name);
   }
   for (const d of records) {
-    const brands = (d.brandNames || "").toLowerCase();
-    if (tokensOf(d.brandNames || "").some((w) => w.startsWith(q)) || brands.includes(q)) {
-      push(d, "торговое", d.brandNames || "");
-    }
+    const brand = matchedBrand(d.brandNames || "", q);
+    if (brand) push(d, "торговое", brand, undefined, brand);
   }
   for (const d of records) {
     if (wordStart(d.group || "") || (d.group || "").toLowerCase().includes(q)) push(d, "группа", d.group || "");
@@ -1245,6 +1285,12 @@ export function searchDrugs(query: string, diagnosisCode?: string): DrugHit[] {
   }
   for (const d of records) {
     if (extraHit(d.extra || "", q)) push(d, "прочее", d.extra || "");
+  }
+  for (const d of records) {
+    const hit = (d.regimens || []).find(
+      (r) => (r.label && extraHit(r.label, q)) || (r.caution && extraHit(r.caution, q)),
+    );
+    if (hit) push(d, "примечание", hit.label || hit.caution || "", hit);
   }
   if (q.length >= 3) {
     liveIcdMerged()
@@ -1268,6 +1314,7 @@ export type DrugVariant = {
   frequency: string;
   duration: string;
   label: string;
+  caution: string;
   detail: string;
 };
 
@@ -1286,15 +1333,16 @@ export function variantsOf(name: string): DrugVariant[] {
         frequency: r.frequency,
         duration: r.duration,
         label: r.label,
+        caution: r.caution || "",
         detail: [r.frequency, scheme, r.duration].filter(Boolean).join(" · "),
       };
     });
   }
   if (rec.dosage || rec.frequency || rec.duration) {
     const scheme = [rec.dosage, rec.frequency, rec.duration].filter(Boolean).join(" · ");
-    return [{ dosage: rec.dosage || "", frequency: rec.frequency || "", duration: rec.duration || "", label: "", detail: scheme }];
+    return [{ dosage: rec.dosage || "", frequency: rec.frequency || "", duration: rec.duration || "", label: "", caution: "", detail: scheme }];
   }
-  if (rec.dose) return [{ dosage: rec.dose, frequency: "", duration: "", label: "", detail: rec.dose }];
+  if (rec.dose) return [{ dosage: rec.dose, frequency: "", duration: "", label: "", caution: "", detail: rec.dose }];
   return [];
 }
 
@@ -1329,15 +1377,23 @@ export function searchAllergy(query: string): AllergyHit[] {
       .toLowerCase()
       .split(/[^a-zа-яё0-9+]+/i)
       .some((w) => w.startsWith(q));
+  const labels = new Set<string>();
+  for (const g of Object.values(DRUG_GROUPS)) {
+    const label = String(g?.label || "").trim();
+    if (label) labels.add(label);
+  }
   for (const g of groupCatalog()) {
-    if (wordStart(g.label)) push(g.label, "группа");
+    if (g.label) labels.add(g.label);
+  }
+  for (const label of labels) {
+    if (wordStart(label) || label.toLowerCase().includes(q)) push(label, "группа");
   }
   for (const d of liveDrugRecords()) {
     if (d.name && wordStart(d.name)) push(d.name, "ДВ");
   }
   for (const d of liveDrugRecords()) {
-    const brands = (d.brandNames || "").split(/[,;]/);
-    if (brands.some((b) => wordStart(b.trim()))) push(d.name, "торговое");
+    const brand = matchedBrand(d.brandNames || "", q);
+    if (brand) push(brand, "торговое");
   }
   return out.slice(0, 14);
 }
@@ -1381,7 +1437,7 @@ export function learnedDrugs(complaints: string[], code: string): PracticeChip[]
       dosage: v?.dosage,
       frequency: v?.frequency,
       duration: v?.duration,
-      note: v?.label,
+      note: schemeNote(v),
     }).text;
     const label = [rec.name, v?.dosage, v?.frequency]
       .map((s) => (s || "").trim())

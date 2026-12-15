@@ -12,6 +12,10 @@ export type TypeaheadItem = {
   /** Третья строка ещё мельче: поле «прочее». */
   note?: string;
   name?: string;
+  /** Схема, если запрос совпал с её примечанием. */
+  scheme?: { dosage: string; frequency: string; duration: string; label: string };
+  /** Карточка МНН, если в строку пишется торговое название. */
+  parent?: string;
   /** Записанные: принятый зелёный, остальные красные. */
   tone?: "ok" | "wait";
 };

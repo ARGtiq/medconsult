@@ -2,7 +2,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEv
 import RecPackSearch from "@/legacy/components/RecPackSearch";
 import VoiceInputButton from "@/legacy/components/VoiceInputButton";
 import { EditableChips, ParenText, ToggleChips } from "./EditableChip";
-import { analogsOf, DEFAULT_DRUG_FORM, dosesForDrug, extraOfLine, formatDrugMention, liveDrugRecords, liveGeneralRecs, parseDrugLine, searchDrugs, studyDrugHints, studyPackTrees, variantsOf, type StudyPackTree } from "./live";
+import { analogsOf, DEFAULT_DRUG_FORM, dosesForDrug, extraOfLine, formatDrugMention, liveDrugRecords, liveGeneralRecs, parseDrugLine, schemeNote, searchDrugs, studyDrugHints, studyPackTrees, variantsOf, type StudyPackTree } from "./live";
 import { Typeahead, type TypeaheadItem } from "./Typeahead";
 import { patientRefWho } from "./data/studies";
 import { useAppStore } from "./store";
@@ -129,15 +129,54 @@ function normBit(value: string) {
 function noteFor(name: string, dosage: string, frequency: string, duration: string) {
   const vars = variantsOf(name);
   if (!vars.length) return "";
-  if (vars.length === 1) return vars[0].label || "";
+  if (vars.length === 1) return schemeNote(vars[0]);
   const d = normBit(dosage);
   const f = normBit(frequency);
   const c = normBit(duration);
   const exact = vars.filter((x) => normBit(x.dosage) === d && normBit(x.frequency) === f && normBit(x.duration) === c);
-  if (exact.length === 1) return exact[0].label || "";
+  if (exact.length === 1) return schemeNote(exact[0]);
   const byDose = vars.filter((x) => normBit(x.dosage) === d && normBit(x.frequency) === f);
-  if (byDose.length === 1) return byDose[0].label || "";
+  if (byDose.length === 1) return schemeNote(byDose[0]);
   return "";
+}
+
+function splitBrandText(value: string) {
+  return value
+    .split(/[,;]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function brandChosen(current: string, brand: string) {
+  return splitBrandText(current).some((x) => x.toLowerCase() === brand.toLowerCase());
+}
+
+function toggleBrandText(current: string, brand: string) {
+  const list = splitBrandText(current);
+  const has = list.some((x) => x.toLowerCase() === brand.toLowerCase());
+  const next = has ? list.filter((x) => x.toLowerCase() !== brand.toLowerCase()) : [...list, brand];
+  return next.join(", ");
+}
+
+function protocolDrugLine(
+  drugName: string,
+  extra?: { form?: string; brand?: string; dosage?: string; frequency?: string; duration?: string; note?: string },
+) {
+  const drug = drugName.trim();
+  if (!drug) return "";
+  const rec = liveDrugRecords().find((d) => d.name.toLowerCase() === drug.toLowerCase());
+  const picked = splitBrandText(extra?.brand || "");
+  return formatDrugMention({
+    name: drug,
+    form: (extra?.form || rec?.form || DEFAULT_DRUG_FORM).trim(),
+    brandNames: picked.length ? picked.join(", ") : rec?.brandNames,
+    brandsExact: picked.length > 0,
+    composition: rec?.composition,
+    dosage: extra?.dosage,
+    frequency: extra?.frequency,
+    duration: extra?.duration,
+    note: extra?.note,
+  }).text;
 }
 
 function schemeText(v: { dosage: string; frequency: string; duration: string; label?: string }) {
@@ -201,6 +240,7 @@ function DrugSearch({
   const [brand, setBrand] = useState("");
   const [frequency, setFrequency] = useState("");
   const [days, setDays] = useState("");
+  const [doseName, setDoseName] = useState("");
   const [focusDose, setFocusDose] = useState(0);
   const [focusName, setFocusName] = useState(0);
   const [genOpen, setGenOpen] = useState(false);
@@ -228,41 +268,49 @@ function DrugSearch({
     }
     for (const h of hits) {
       const rec = liveDrugRecords().find((d) => d.name.toLowerCase() === h.name.toLowerCase());
+      const brand = h.via === "торговое" ? h.writeAs || "" : "";
+      const shown = brand || h.name;
       const vars = variantsOf(h.name);
       const mention = formatDrugMention({
-        name: h.name,
+        name: shown,
         form: rec?.form || DEFAULT_DRUG_FORM,
-        brandNames: rec?.brandNames,
-        composition: rec?.composition,
+        brandNames: brand ? "" : rec?.brandNames,
+        composition: brand ? "" : rec?.composition,
       });
       const primary = vars[0];
       const one = vars.length <= 1;
       const full = formatDrugMention({
-        name: h.name,
+        name: shown,
         form: rec?.form || DEFAULT_DRUG_FORM,
-        brandNames: rec?.brandNames,
-        composition: rec?.composition,
+        brandNames: brand ? "" : rec?.brandNames,
+        composition: brand ? "" : rec?.composition,
         dosage: one ? primary?.dosage : "",
         frequency: one ? primary?.frequency : "",
         duration: one ? primary?.duration : "",
-        note: one ? primary?.label : "",
+        note: one ? schemeNote(primary) : "",
       }).text;
       if (one && selected.includes(full)) continue;
       out.push({
-        id: `${h.name}|${h.via}`,
+        id: `${h.via}|${shown}|${h.name}`,
         label: mention.text,
         detail:
-          vars.length > 1
-            ? vars.map((v) => schemeText(v)).join(" | ")
-            : [primary?.dosage, primary?.frequency, primary?.duration].filter(Boolean).join(" · ") || undefined,
+          h.regimen
+            ? [h.regimen.dosage, h.regimen.frequency, h.regimen.duration, h.regimen.label, h.regimen.caution].filter(Boolean).join(" · ")
+            : brand
+              ? h.name
+              : vars.length > 1
+                ? vars.map((v) => schemeText(v)).join(" | ")
+                : [primary?.dosage, primary?.frequency, primary?.duration].filter(Boolean).join(" · ") || undefined,
         hint: h.via,
         note: (rec?.extra || "").trim() || undefined,
-        name: h.name,
+        name: shown,
+        parent: brand ? h.name : undefined,
+        scheme: h.regimen,
       });
     }
     return out;
   }, [hits, selected, deferredQ]);
-  const doses = useMemo(() => dosesForDrug(name), [name]);
+  const doses = useMemo(() => dosesForDrug(doseName || name), [doseName, name]);
   const brandOptions = useMemo(() => {
     const rec = liveDrugRecords().find((d) => d.name.toLowerCase() === name.trim().toLowerCase());
     return (rec?.brandNames || "")
@@ -310,6 +358,7 @@ function DrugSearch({
   function reset() {
     setQ("");
     setName("");
+    setDoseName("");
     setDosage("");
     setBrand("");
     setFrequency("");
@@ -318,39 +367,31 @@ function DrugSearch({
   }
 
   function lineFor(drugName: string, extra?: { form?: string; brand?: string; dosage?: string; frequency?: string; duration?: string; note?: string }) {
-    const drug = drugName.trim();
-    if (!drug) return "";
-    const rec = liveDrugRecords().find((d) => d.name.toLowerCase() === drug.toLowerCase());
-    const picked = (extra?.brand ?? "").trim();
-    return formatDrugMention({
-      name: drug,
-      form: (rec?.form || DEFAULT_DRUG_FORM).trim(),
-      brandNames: picked || rec?.brandNames,
-      composition: rec?.composition,
-      dosage: extra?.dosage,
-      frequency: extra?.frequency,
-      duration: extra?.duration,
-      note: extra?.note,
-    }).text;
+    return protocolDrugLine(drugName, extra);
   }
 
-  function insertNow(drugName: string) {
-    const v = variantsOf(drugName)[0];
+  function insertNow(drugName: string, scheme?: { dosage?: string; frequency?: string; duration?: string; label?: string }, doseSource?: string) {
+    const source = doseSource || drugName;
+    const parent = liveDrugRecords().find((d) => d.name.toLowerCase() === source.toLowerCase());
+    const v = scheme || variantsOf(source)[0];
     const line = lineFor(drugName, {
+      form: source.toLowerCase() === drugName.toLowerCase() ? undefined : parent?.form,
       dosage: v?.dosage,
       frequency: v?.frequency,
       duration: v?.duration,
-      note: v?.label,
+      note: schemeNote(v),
     });
     if (!line) return;
     onAdd(line);
     reset();
   }
 
-  function load(drugName: string) {
-    const vars = variantsOf(drugName);
-    const only = vars.length === 1 ? vars[0] : undefined;
+  function load(drugName: string, scheme?: { dosage?: string; frequency?: string; duration?: string }, doseSource?: string) {
+    const source = doseSource || drugName;
+    const vars = variantsOf(source);
+    const only = scheme || (vars.length === 1 ? vars[0] : undefined);
     setName(drugName);
+    setDoseName(source.toLowerCase() === drugName.toLowerCase() ? "" : source);
     setQ(drugName);
     setBrand("");
     setDosage(only?.dosage || "");
@@ -363,11 +404,14 @@ function DrugSearch({
     const drug = (name || q).trim();
     const course = courseText(days);
     const line = lineFor(drug, {
+      form: doseName && doseName.toLowerCase() !== drug.toLowerCase()
+        ? liveDrugRecords().find((d) => d.name.toLowerCase() === doseName.toLowerCase())?.form
+        : undefined,
       brand,
       dosage: dosage.trim(),
       frequency: frequency.trim(),
       duration: course,
-      note: noteFor(drug, dosage, frequency, course),
+      note: noteFor(doseName || drug, dosage, frequency, course),
     });
     if (!line) return;
     onAdd(line);
@@ -376,7 +420,7 @@ function DrugSearch({
 
   function onDose(v: string) {
     setDosage(v);
-    const matches = variantsOf(name).filter((x) => x.dosage === v);
+    const matches = variantsOf(doseName || name).filter((x) => x.dosage === v);
     if (matches.length === 1) {
       if (matches[0].frequency) setFrequency(matches[0].frequency);
       if (matches[0].duration) setDays(matches[0].duration);
@@ -399,7 +443,10 @@ function DrugSearch({
           value={q}
           onChange={(v) => {
             setQ(v);
-            if (v.trim().toLowerCase() !== name.trim().toLowerCase()) setName("");
+            if (v.trim().toLowerCase() !== name.trim().toLowerCase()) {
+              setName("");
+              setDoseName("");
+            }
           }}
           items={items}
           clearOnPick={false}
@@ -415,14 +462,15 @@ function DrugSearch({
             const drugL = drug.toLowerCase();
             const labelL = it.label.toLowerCase();
             const noteL = (it.note || "").toLowerCase();
-            const rowMatches = !typed || drugL.includes(typed) || labelL.includes(typed) || noteL.includes(typed);
+            const schemeL = [it.scheme?.label, it.scheme?.dosage, it.detail, it.parent].filter(Boolean).join(" ").toLowerCase();
+            const rowMatches = !typed || drugL.includes(typed) || labelL.includes(typed) || noteL.includes(typed) || schemeL.includes(typed);
             if (how === "enter" && !rowMatches) {
               if (typed) onAdd(q.trim());
               reset();
               return;
             }
-            if (how === "enter") insertNow(drug);
-            else load(drug);
+            if (how === "enter") insertNow(drug, it.scheme, it.parent);
+            else load(drug, it.scheme, it.parent);
           }}
           onSubmitCustom={(raw) => {
             const drug = raw.trim();
@@ -454,8 +502,8 @@ function DrugSearch({
           value={brand}
           onChange={(e) => setBrand(e.target.value)}
           onKeyDown={onFieldKey}
-          placeholder="торговое"
-          aria-label="Торговое название"
+          placeholder="торговые"
+          aria-label="Торговые названия"
           list={brandOptions.length ? "rx-brand-list" : undefined}
           className={field}
           autoComplete="off"
@@ -498,7 +546,7 @@ function DrugSearch({
       )}
       {name && (
         <SchemeChips
-          name={name}
+          name={doseName || name}
           dosage={dosage}
           frequency={frequency}
           days={days}
@@ -510,19 +558,24 @@ function DrugSearch({
         />
       )}
       {name && brandOptions.length > 0 && (
-        <div className="mt-1 flex flex-wrap gap-1">
-          {brandOptions.map((b) => (
-            <button
-              key={b}
-              type="button"
-              onClick={() => setBrand(brand === b ? "" : b)}
-              className={`rounded-full px-2 py-0.5 text-[11px] ${
-                brand === b ? "bg-teal-soft font-medium text-teal" : "border border-line bg-paper"
-              }`}
-            >
-              {b}
-            </button>
-          ))}
+        <div className="mt-1">
+          <div className="flex flex-wrap gap-1">
+            {brandOptions.map((b) => (
+              <button
+                key={b}
+                type="button"
+                onClick={() => setBrand((cur) => toggleBrandText(cur, b))}
+                className={`rounded-full px-2 py-0.5 text-[11px] ${
+                  brandChosen(brand, b) ? "bg-teal-soft font-medium text-teal" : "border border-line bg-paper"
+                }`}
+              >
+                {b}
+              </button>
+            ))}
+          </div>
+          <p className="mt-1 text-[10px] text-mute">
+            {splitBrandText(brand).length ? "В строку попадут только отмеченные." : "Ничего не отмечено — в скобках «и др. аналоги»."}
+          </p>
         </div>
       )}
       {!name && !q.trim() && generalGroups.length > 0 && (
@@ -557,7 +610,7 @@ function DrugSearch({
       )}
       {!name && (
         <p className="mt-1.5 text-xs text-mute">
-          Общая фраза — напишите и Enter, поле останется одним. Лекарство из списка: клик или Tab — доза, торговое, кратность и курс. Если схем несколько, чип показывает дозу, кратность и длительность. Пустое торговое — все названия в скобках.
+          Общая фраза — напишите и Enter, поле останется одним. Лекарство из списка: клик или Tab — доза, торговое, кратность и курс. Если схем несколько, чип показывает дозу, кратность и длительность. Торговых можно отметить несколько. Если ни одно не выбрано — в скобках «и др. аналоги».
         </p>
       )}
       {!q.trim() && !!diagnosisCode && hits.length > 0 && (
@@ -609,18 +662,13 @@ function DrugLineEditor({
   }
 
   function commit() {
-    const rec = liveDrugRecords().find((d) => d.name.toLowerCase() === name.trim().toLowerCase());
-    const picked = brand.trim();
-    const next = formatDrugMention({
-      name: name.trim(),
-      form: (rec?.form || DEFAULT_DRUG_FORM).trim(),
-      brandNames: picked || rec?.brandNames,
-      composition: rec?.composition,
+    const next = protocolDrugLine(name, {
+      brand,
       dosage: dosage.trim(),
       frequency: frequency.trim(),
       duration: courseText(days),
       note: noteFor(name, dosage, frequency, courseText(days)),
-    }).text;
+    });
     if (next) onSave(next);
   }
 
@@ -653,8 +701,8 @@ function DrugLineEditor({
           value={brand}
           onChange={(e) => setBrand(e.target.value)}
           onKeyDown={onFieldKey}
-          placeholder="торговое"
-          aria-label="Торговое название"
+          placeholder="торговые"
+          aria-label="Торговые названия"
           list={brandOptions.length ? "rx-line-brand" : undefined}
           className={field}
           autoComplete="off"
@@ -704,19 +752,24 @@ function DrugLineEditor({
         }}
       />
       {brandOptions.length > 0 && (
-        <div className="mt-1 flex flex-wrap gap-1">
-          {brandOptions.map((b) => (
-            <button
-              key={b}
-              type="button"
-              onClick={() => setBrand(brand === b ? "" : b)}
-              className={`rounded-full px-2 py-0.5 text-[11px] ${
-                brand === b ? "bg-teal-soft font-medium text-teal" : "border border-line bg-paper"
-              }`}
-            >
-              {b}
-            </button>
-          ))}
+        <div className="mt-1">
+          <div className="flex flex-wrap gap-1">
+            {brandOptions.map((b) => (
+              <button
+                key={b}
+                type="button"
+                onClick={() => setBrand((cur) => toggleBrandText(cur, b))}
+                className={`rounded-full px-2 py-0.5 text-[11px] ${
+                  brandChosen(brand, b) ? "bg-teal-soft font-medium text-teal" : "border border-line bg-paper"
+                }`}
+              >
+                {b}
+              </button>
+            ))}
+          </div>
+          <p className="mt-1 text-[10px] text-mute">
+            {splitBrandText(brand).length ? "В строку попадут только отмеченные." : "Ничего не отмечено — в скобках «и др. аналоги»."}
+          </p>
         </div>
       )}
       <div className="mt-1 flex gap-2">
