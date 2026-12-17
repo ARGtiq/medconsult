@@ -45,7 +45,8 @@ export function vitaeDraftTouched(d?: Partial<VitaeDraft> | null) {
     n.smokePacks.trim() ||
     n.heritageText.trim() ||
     n.infectionsText.trim() ||
-    n.transfusionText.trim()
+    n.transfusionText.trim() ||
+    (n.customFields || []).some((f) => f.label.trim() || f.text.trim())
   );
 }
 

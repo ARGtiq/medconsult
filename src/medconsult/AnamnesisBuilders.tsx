@@ -525,6 +525,40 @@ function PresetPicker({
   );
 }
 
+function HoldText({
+  value,
+  onCommit,
+  placeholder,
+  className,
+  multiline,
+}: {
+  value: string;
+  onCommit: (v: string) => void;
+  placeholder?: string;
+  className?: string;
+  multiline?: boolean;
+}) {
+  const [text, setText] = useState(value);
+  const focused = useRef(false);
+  useEffect(() => {
+    if (!focused.current) setText(value);
+  }, [value]);
+  const bind = {
+    value: text,
+    placeholder,
+    className,
+    onFocus: () => {
+      focused.current = true;
+    },
+    onChange: (e: { target: { value: string } }) => setText(e.target.value),
+    onBlur: () => {
+      focused.current = false;
+      if (text !== value) onCommit(text);
+    },
+  };
+  return multiline ? <textarea {...bind} rows={2} /> : <input {...bind} />;
+}
+
 function VitaeSection({
   id,
   title,
@@ -1260,6 +1294,19 @@ export function VitaeChipFields({
 }) {
   const d = useMemo(() => normalizeVitae(draft), [draft]);
   const patch = (p: Partial<VitaeDraft>) => onDraft({ ...d, ...p });
+  function updateCustom(id: string, p: { label?: string; text?: string }) {
+    patch({
+      customFields: (d.customFields || []).map((f) => (f.id === id ? { ...f, ...p } : f)),
+    });
+  }
+  function removeCustom(id: string) {
+    const set = new Set(d.omit || []);
+    set.delete(id);
+    patch({
+      customFields: (d.customFields || []).filter((f) => f.id !== id),
+      omit: [...set],
+    });
+  }
   const templates = useTemplates();
   const chronicPresets = templates.chronic;
   const surgeryPresets = templates.surgeries;
@@ -1732,6 +1779,49 @@ export function VitaeChipFields({
         )}
       </VitaeSection>
       )}
+      {(d.customFields || []).map((field) => (
+        <div key={field.id} className={omitted(field.id) ? "opacity-60" : ""}>
+          <div className="mt-1.5 flex items-center gap-1">
+            <HoldText
+              value={field.label}
+              onCommit={(label) => updateCustom(field.id, { label })}
+              placeholder="название поля"
+              className="min-w-0 flex-1 rounded-md border border-line bg-paper px-2 py-0.5 text-xs font-semibold"
+            />
+            <button
+              type="button"
+              className="shrink-0 text-[10px] text-mute"
+              onClick={() => setOmit(field.id, !omitted(field.id))}
+            >
+              {omitted(field.id) ? "в протокол" : "скрыть"}
+            </button>
+            <button type="button" className="shrink-0 text-[11px] text-mute" title="Удалить поле" onClick={() => removeCustom(field.id)}>
+              ×
+            </button>
+          </div>
+          <HoldText
+            multiline
+            value={field.text}
+            onCommit={(text) => updateCustom(field.id, { text })}
+            placeholder="Текст. В протокол: «название: текст»."
+            className="mt-1 w-full rounded-md border border-line bg-paper px-2 py-1 text-xs"
+          />
+        </div>
+      ))}
+      <button
+        type="button"
+        className="mt-2 text-xs font-medium text-teal"
+        onClick={() =>
+          patch({
+            customFields: [
+              ...(d.customFields || []),
+              { id: `cf_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, label: "", text: "" },
+            ],
+          })
+        }
+      >
+        + своё поле
+      </button>
       {footer}
     </div>
   );

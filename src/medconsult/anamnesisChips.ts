@@ -19,6 +19,12 @@ export type AnamnesisDraft = {
   uroConsult: boolean;
 };
 
+export type VitaeCustomField = {
+  id: string;
+  label: string;
+  text: string;
+};
+
 export type VitaeItem = {
   id: string;
   label: string;
@@ -154,6 +160,8 @@ export type VitaeDraft = {
   /** Вредные привычки и профвредности одним переключателем. Пусто — как раньше, по заполненным полям. */
   risks: "" | "no" | "yes";
   omit: string[];
+  /** Свои пункты шаблона. В протокол: «название: текст». */
+  customFields: VitaeCustomField[];
 };
 
 export type VitaeContext = {
@@ -240,6 +248,7 @@ export const emptyVitae = (): VitaeDraft => ({
   disabilityNoteOn: false,
   risks: "",
   omit: [],
+  customFields: [],
 });
 
 export function normalizeVitae(d?: Partial<VitaeDraft> | null): VitaeDraft {
@@ -255,6 +264,16 @@ export function normalizeVitae(d?: Partial<VitaeDraft> | null): VitaeDraft {
     heritageItems: d?.heritageItems || [],
     transfusionItems: d?.transfusionItems || [],
     omit: Array.isArray(d?.omit) ? d.omit : [],
+    customFields: Array.isArray(d?.customFields)
+      ? d.customFields
+          .filter((f) => f && typeof f === "object")
+          .map((f) => ({
+            id: String(f.id || "").trim(),
+            label: String(f.label || ""),
+            text: String(f.text || ""),
+          }))
+          .filter((f) => f.id)
+      : [],
   };
 }
 
@@ -554,6 +573,13 @@ export function composeVitae(raw?: Partial<VitaeDraft> | null, ctx?: VitaeContex
     ["surgery", surgery],
     ["transfusion", transfusion],
   ];
+  for (const field of d.customFields || []) {
+    const label = field.label.trim();
+    const text = field.text.trim();
+    if (!label && !text) continue;
+    const line = label && text ? `${label}: ${text}` : label || text;
+    lines.push([field.id, line]);
+  }
   return lines
     .filter(([id]) => !omit.has(id))
     .map(([, t]) => period(t))

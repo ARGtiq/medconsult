@@ -437,6 +437,22 @@ function ComplaintFinder({
     if (hits.some((h) => h.label.toLowerCase() === q.toLowerCase())) return hits;
     return [{ id: "__as_is__", label: q, hint: "как есть" }, ...hits];
   }, [q]);
+  const dictionary = useMemo(() => {
+    if (!(dictOpen || q.length >= 2)) return null;
+    return (
+      <>
+        <div className="mt-1 text-[10px] tracking-wide text-mute uppercase">весь словарь</div>
+        <ComplaintChips
+          texts={q.length >= 2 ? rest.filter((t) => matchPhraseOrWord(t, lookupQ)).slice(0, 24) : rest}
+          onToggle={onToggle}
+          selected={complaints}
+          onApplyOption={onApplyOption}
+          onApplySub={onApplySub}
+          setOptionMenu={setOptionMenu}
+        />
+      </>
+    );
+  }, [dictOpen, q, lookupQ, rest, complaints, onToggle, onApplyOption, onApplySub, setOptionMenu]);
   return (
     <>
       <div ref={box}>
@@ -444,6 +460,7 @@ function ComplaintFinder({
           value={complaintQ}
           onChange={setComplaintQ}
           items={items}
+          fillOnArrow
           onPick={(it) => {
             const has = !!findComplaintVariant(complaints, it.label) || complaints.includes(it.label);
             if (!has) onToggle(it.label);
@@ -471,19 +488,7 @@ function ComplaintFinder({
         </button>
         {!dictOpen && q.length < 2 ? <span className="text-[10px] text-mute">или две буквы</span> : null}
       </div>
-      {dictOpen || q.length >= 2 ? (
-        <>
-          <div className="mt-1 text-[10px] tracking-wide text-mute uppercase">весь словарь</div>
-          <ComplaintChips
-            texts={q.length >= 2 ? rest.filter((t) => matchPhraseOrWord(t, lookupQ)).slice(0, 24) : rest}
-            onToggle={onToggle}
-            selected={complaints}
-            onApplyOption={onApplyOption}
-            onApplySub={onApplySub}
-            setOptionMenu={setOptionMenu}
-          />
-        </>
-      ) : null}
+      {dictionary}
     </>
   );
 }

@@ -36,6 +36,7 @@ export function Typeahead({
   inline,
   focusNonce = 0,
   wrapLabels,
+  fillOnArrow,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -56,6 +57,8 @@ export function Typeahead({
   focusNonce?: number;
   /** Назначения: строка с скобками переносится, а не обрезается. */
   wrapLabels?: boolean;
+  /** Стрелки подставляют пункт списка в поле, список при этом не схлопывается. */
+  fillOnArrow?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [armed, setArmed] = useState(false);
@@ -63,9 +66,12 @@ export function Typeahead({
   const [focused, setFocused] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const lock = useRef<TypeaheadItem[] | null>(null);
+  const queryBefore = useRef(value);
   const [pos, setPos] = useState({ top: 0, left: 0, width: 240, maxH: 240 });
 
   useEffect(() => {
+    if (lock.current) return;
     setIdx(0);
     setArmed(false);
   }, [items, value]);
@@ -106,48 +112,91 @@ export function Typeahead({
   }, [idx, open]);
 
   function pick(item: TypeaheadItem, how: "click" | "enter" | "tab" = "click") {
+    lock.current = null;
     onPick(item, how);
     if (clearOnPick) onChange("");
     setOpen(false);
   }
 
+  function moveArrow(dir: 1 | -1) {
+    const source = lock.current ?? items;
+    if (!source.length) {
+      setOpen(true);
+      return;
+    }
+    if (fillOnArrow && !lock.current) {
+      queryBefore.current = value;
+      lock.current = items.slice();
+    }
+    const list = lock.current ?? items;
+    let next = idx;
+    if (!armed) next = list[0]?.id === "__as_is__" && list.length > 1 ? 1 : Math.min(Math.max(idx, 0), list.length - 1);
+    else if (dir > 0) next = Math.min(idx + 1, list.length - 1);
+    else next = Math.max(idx - 1, 0);
+    setOpen(true);
+    setArmed(true);
+    setIdx(next);
+    if (fillOnArrow && list[next]) {
+      const label = list[next].label;
+      onChange(label);
+      requestAnimationFrame(() => inputRef.current?.setSelectionRange(label.length, label.length));
+    }
+  }
+
   function onKey(e: KeyboardEvent<HTMLInputElement>) {
+    const shown = lock.current ?? items;
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setOpen(true);
-      setArmed(true);
-      setIdx((i) => Math.min(i + 1, Math.max(items.length - 1, 0)));
+      if (fillOnArrow) moveArrow(1);
+      else {
+        setOpen(true);
+        setArmed(true);
+        setIdx((i) => Math.min(i + 1, Math.max(items.length - 1, 0)));
+      }
       return;
     }
     if (e.key === "ArrowUp") {
       e.preventDefault();
-      setOpen(true);
-      setArmed(true);
-      setIdx((i) => Math.max(i - 1, 0));
+      if (fillOnArrow) moveArrow(-1);
+      else {
+        setOpen(true);
+        setArmed(true);
+        setIdx((i) => Math.max(i - 1, 0));
+      }
+      return;
+    }
+    if (e.key === "Escape" && lock.current) {
+      e.preventDefault();
+      lock.current = null;
+      onChange(queryBefore.current);
+      setArmed(false);
+      setIdx(0);
       return;
     }
     if (e.key === "Enter") {
       e.preventDefault();
-      if (open && items[idx]) pick(items[idx], "enter");
+      if (open && shown[idx]) pick(shown[idx], "enter");
       else if (value.trim() && onSubmitCustom) {
+        lock.current = null;
         onSubmitCustom(value.trim());
         if (clearOnPick) onChange("");
         setOpen(false);
-      } else if (items[idx]) {
+      } else if (shown[idx]) {
         setOpen(true);
-        pick(items[idx], "enter");
+        pick(shown[idx], "enter");
       }
       return;
     }
-    if (e.key === "Tab" && open && items[idx]) {
+    if (e.key === "Tab" && open && shown[idx]) {
       e.preventDefault();
-      pick(items[idx], "tab");
+      pick(shown[idx], "tab");
       return;
     }
     if (e.key === " ") {
       // Список открыт — Chrome отдаёт пробел пункту, а не полю. Особенно в конце строки.
-      if (!open || items.length === 0) return;
+      if (!open || shown.length === 0) return;
       e.preventDefault();
+      lock.current = null;
       const el = e.currentTarget;
       const start = el.selectionStart ?? value.length;
       const end = el.selectionEnd ?? value.length;
@@ -159,7 +208,8 @@ export function Typeahead({
     }
   }
 
-  const showList = open && (items.length > 0 || (!!value.trim() && !!emptyHint));
+  const shownItems = lock.current ?? items;
+  const showList = open && (shownItems.length > 0 || (!!value.trim() && !!emptyHint));
   const showIdle = !value && !!idleLabel && !focused;
 
   const list = (
@@ -172,11 +222,11 @@ export function Typeahead({
           : "fixed z-[80] overflow-auto rounded-md border border-line bg-surface shadow-lg"
       }
     >
-      {items.length === 0 && emptyHint ? (
+      {shownItems.length === 0 && emptyHint ? (
         <div className="px-2 py-1.5 text-xs text-mute">{emptyHint}</div>
       ) : (
         <ul role="listbox">
-          {items.map((it, i) => {
+          {shownItems.map((it, i) => {
             const marked = drugMarked(it.name || it.label);
             return (
               <li key={it.id} role="presentation">
@@ -234,6 +284,7 @@ export function Typeahead({
         value={value}
         disabled={disabled}
         onChange={(e) => {
+          lock.current = null;
           onChange(e.target.value);
           setOpen(true);
         }}
@@ -243,6 +294,7 @@ export function Typeahead({
         }}
         onBlur={() => {
           setFocused(false);
+          lock.current = null;
           setTimeout(() => setOpen(false), 180);
         }}
         onKeyDown={onKey}
@@ -252,7 +304,7 @@ export function Typeahead({
         autoFocus={autoFocus}
         role="combobox"
         aria-expanded={showList}
-        aria-activedescendant={armed && showList && items[idx] ? `ta-opt-${idx}` : undefined}
+        aria-activedescendant={armed && showList && shownItems[idx] ? `ta-opt-${idx}` : undefined}
       />
       {showIdle && (
         <span className="pointer-events-none absolute inset-0 flex items-center truncate px-2 text-sm font-medium text-ink">

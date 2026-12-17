@@ -1898,7 +1898,7 @@ function VitaeChipsEditor({
     <div className="space-y-2">
       <p className="text-xs text-ink-soft">
         Те же чипы, что на приёме. «×» у названия пункта убирает его из шаблона, «+» внизу возвращает. «умолч.»
-        открывается на новом приёме. Аллергия и лекарства на приёме берутся из карточки.
+        открывается на новом приёме. «+ своё поле» — свой пункт, в протокол идёт «название: текст». Аллергия и лекарства на приёме берутся из карточки.
       </p>
       <div className="space-y-1">
         {items.map((p) => (
@@ -2236,6 +2236,28 @@ function PacksEditor({ packs, onChange }: { packs: LocalPack[]; onChange: (p: Lo
 }
 
 
+function ComplaintNameInput({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {
+  const [text, setText] = useState(value);
+  const focused = useRef(false);
+  useEffect(() => {
+    if (!focused.current) setText(value);
+  }, [value]);
+  return (
+    <input
+      value={text}
+      onFocus={() => {
+        focused.current = true;
+      }}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => {
+        focused.current = false;
+        if (text !== value) onCommit(text);
+      }}
+      className="min-w-0 flex-1 rounded-md border border-line bg-surface px-2 py-1 text-sm"
+    />
+  );
+}
+
 function ComplaintDictEditor({
   items,
   onChange,
@@ -2292,11 +2314,7 @@ function ComplaintDictEditor({
         {shown.map(({ it, i }) => (
           <div key={`c-${i}`} className="rounded-md border border-line/70 bg-paper px-2 py-1.5">
             <div className="flex items-center gap-1">
-              <input
-                value={it.text}
-                onChange={(e) => patch(i, { ...it, text: e.target.value })}
-                className="min-w-0 flex-1 rounded-md border border-line bg-surface px-2 py-1 text-sm"
-              />
+              <ComplaintNameInput value={it.text} onCommit={(text) => patch(i, { ...it, text })} />
               <button
                 type="button"
                 className="shrink-0 text-[11px] font-medium text-teal"
