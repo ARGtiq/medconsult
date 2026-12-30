@@ -2,6 +2,7 @@ import { Copy, Plus, Printer, Eraser, Pencil } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import GuidelinePanel from "@/legacy/components/GuidelinePanel";
 import { RecommendationsBlock, Sec, StudyDrugHints } from "./protocolUi";
+import { Rx107Block } from "./Rx107";
 import { checkDrugInteractions, hasApiKey, polishNarrative } from "@/legacy/lib/openrouter";
 import { sendToIlassistant } from "@/legacy/lib/ilassistant";
 import { escapeHtml, printHtml } from "@/legacy/lib/print";
@@ -1639,6 +1640,7 @@ export function ProtocolPage() {
           ixBusy={ixBusy}
           runInteractions={runInteractions}
           ixText={ixText}
+          footer={<Rx107Block embedded show session={session} setSession={setSession} patient={patient} />}
         />
       </Slot>
     </div>

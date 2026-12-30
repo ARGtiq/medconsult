@@ -884,6 +884,7 @@ export function RecommendationsBlock({
   ixBusy,
   runInteractions,
   ixText,
+  footer,
 }: {
   showRecs: boolean;
   session: SessionState;
@@ -899,6 +900,7 @@ export function RecommendationsBlock({
   ixBusy: boolean;
   runInteractions: () => void;
   ixText: string | null;
+  footer?: ReactNode;
 }) {
   const store = useAppStore();
   useEffect(() => {
@@ -972,6 +974,7 @@ export function RecommendationsBlock({
           />
         </>
       )}
+      {footer}
       {session.diagnosisCode && hubMode === "block" && (
         <div className="legacy-surface klinrek-slot mt-2">{klinrekPanel("recs")}</div>
       )}

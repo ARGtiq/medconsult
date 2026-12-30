@@ -220,6 +220,10 @@ export type SessionState = {
   localPackTexts?: Record<string, string>;
   studies: StudyEntry[];
   recommendations: string[];
+  /** Какие строки назначений печатать на бланке 107-1/у. Нет списка — все строки, похожие на лекарство. */
+  rx107Pick?: string[];
+  /** Срок рецепта 1 год вместо 60 дней. */
+  rx107Long?: boolean;
   /** Общие рекомендации без полей лекарства. Идут перед назначениями. */
   generalRecs?: string;
   notes: string;
