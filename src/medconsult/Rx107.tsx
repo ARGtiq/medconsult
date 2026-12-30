@@ -28,10 +28,30 @@ function blanksWord(n: number) {
   return "бланков";
 }
 
-function today() {
+const ORG = "ООО «Медика Плюс»";
+const MONTHS = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+
+function todayParts() {
   const d = new Date();
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()}`;
+  return {
+    day: String(d.getDate()).padStart(2, "0"),
+    month: MONTHS[d.getMonth()],
+    year: String(d.getFullYear()),
+  };
+}
+
+function isChild(patient: Patient | undefined) {
+  const n = parseInt(String(patient?.age || "").replace(/[^\d]/g, ""), 10);
+  if (Number.isFinite(n) && n > 0) return n < 18;
+  const dob = (patient?.dob || "").trim();
+  const iso = dob.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!iso) return false;
+  const born = new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+  const now = new Date();
+  let years = now.getFullYear() - born.getFullYear();
+  const m = now.getMonth() - born.getMonth();
+  if (m < 0 || (m === 0 && now.getDate() < born.getDate())) years -= 1;
+  return years < 18;
 }
 
 function bornOf(patient: Patient | undefined) {
@@ -50,11 +70,10 @@ function stamp() {
   const clinic = (pt?.clinicName || "").trim();
   const doctor = (pt?.doctorName || "").trim();
   const contact = (pt?.contactInfo || "").trim();
-  const html = (pt?.headerHtml || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
   return {
-    clinic: clinic || html,
+    clinic: clinic || ORG,
     doctor,
-    contact: clinic ? contact : "",
+    contact,
   };
 }
 
@@ -73,62 +92,106 @@ function sheetHtml(opts: {
   doctor: string;
   patient: string;
   born: string;
-  date: string;
+  child: boolean;
   long: boolean;
   lines: string[];
 }) {
-  const row = (label: string, value: string) =>
-    `<div class="row"><span class="k">${label}</span><span class="v">${value ? escapeHtml(value) : ""}</span></div>`;
-  const rps = opts.lines
+  const when = todayParts();
+  const u = (on: boolean, text: string) => (on ? `<u>${text}</u>` : text);
+  const slots = [0, 1, 2].map((i) => opts.lines[i] || "");
+  const rps = slots
     .map((line) => {
-      const item = rpOf(line);
+      const item = line ? rpOf(line) : null;
+      const second = item
+        ? `D.t.d. N ${item.qty ? escapeHtml(item.qty) : "______"}&nbsp;&nbsp;&nbsp;S. ${item.signa ? escapeHtml(item.signa) : ""}`
+        : "";
       return `<div class="rp">
-        <div><b>Rp:</b> ${escapeHtml(item.rp)}</div>
-        <div class="sub">D.t.d. N ${item.qty ? escapeHtml(item.qty) : "______"}</div>
-        <div class="sub">S. ${item.signa ? escapeHtml(item.signa) : "______________________________"}</div>
+        <div class="rp1"><span class="rk">руб.</span><span class="rk">коп.</span><span class="rk">Rp.</span><span class="rx">${item ? escapeHtml(item.rp) : ""}</span></div>
+        <div class="dline">${second}</div>
+        <div class="dline"></div>
+        <div class="sep"></div>
       </div>`;
     })
     .join("");
-  const term = opts.long
-    ? "По специальному назначению. Срок действия рецепта: 1 год. Периодичность отпуска: ежемесячно."
-    : "Рецепт действителен в течение 60 дней.";
-  return `<section class="sheet">
-    <div class="top">
-      <div class="stamp">
-        <div class="org">${opts.clinic ? escapeHtml(opts.clinic) : "Штамп медицинской организации"}</div>
-        <div class="muted">${opts.contact ? escapeHtml(opts.contact) : "адрес, телефон"}</div>
+  return `<section class="face">
+    <div class="annex">Приложение № 2<br>к приказу Министерства здравоохранения<br>Российской Федерации<br>от 24 ноября 2021 г. № 1094н</div>
+    <div class="form-title">Форма рецептурного бланка № 107-1/у</div>
+    <div class="head">
+      <div class="head-l">
+        <div>Министерство здравоохранения<br>Российской Федерации</div>
+        <div class="lbl">Наименование (штамп)<br>медицинской организации</div>
+        <div class="org">${escapeHtml(opts.clinic || ORG)}</div>
+        ${opts.contact ? `<div class="addr">${escapeHtml(opts.contact)}</div>` : ""}
+        <div class="lbl ip">Наименование (штамп)<br>индивидуального предпринимателя<br><span class="fine">(указать адрес, номер и дату лицензии, наименование органа государственной власти, выдавшего лицензию)</span></div>
       </div>
-      <div class="code">Форма № 107-1/у<br><span class="muted">Код формы по ОКУД ________</span></div>
+      <div class="head-r">
+        <div>Код формы по ОКУД ______________</div>
+        <div>Код учреждения по ОКПО __________</div>
+        <div class="doc">Медицинская документация<br>Форма № 107-1/у<br>Утверждена приказом<br>Министерства здравоохранения<br>Российской Федерации<br>от 24 ноября 2021 г. № 1094н</div>
+      </div>
     </div>
-    <h1>РЕЦЕПТ</h1>
-    ${row("Дата оформления", opts.date)}
-    ${row("Фамилия, инициалы пациента", opts.patient)}
-    ${row("Дата рождения", opts.born)}
-    ${row("Фамилия, инициалы врача", opts.doctor)}
+    <div class="sep fat"></div>
+    <div class="rx-title">РЕЦЕПТ</div>
+    <div class="center">(${u(!opts.child, "взрослый")}, ${u(opts.child, "детский")} – нужное подчеркнуть)</div>
+    <div class="center date">«${when.day}» ${when.month} ${when.year} г.</div>
+    <div class="field"><div class="cap">Фамилия, инициалы имени и отчества (последнее – при наличии) пациента</div><div class="line">${escapeHtml(opts.patient)}</div></div>
+    <div class="field"><div class="cap">Дата рождения</div><div class="line">${escapeHtml(opts.born)}</div></div>
+    <div class="field"><div class="cap">Фамилия, инициалы имени и отчества (последнее – при наличии) лечащего врача (фельдшера, акушерки)</div><div class="line">${escapeHtml(opts.doctor)}</div></div>
     ${rps}
-    <div class="sign">Подпись врача ________________ &nbsp;&nbsp; личная печать</div>
-    <div class="term">${escapeHtml(term)}</div>
+    <div class="sign">
+      <div>Подпись<br>и печать лечащего врача<br><span class="fine">(подпись фельдшера, акушерки)</span></div>
+      <div class="mp">М.П.</div>
+    </div>
+    <div class="term">Рецепт действителен в течение ${u(!opts.long, "60 дней")}, ${u(opts.long, "до 1 года")} (${opts.long ? "365" : "__________"})<br><span class="fine">(нужное подчеркнуть)&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;(указать количество дней)</span></div>
+  </section>
+  <section class="back">
+    <div>Оборотная сторона</div>
+    <div class="vk-wrap"><div class="vk">Отметка о назначении лекарственного препарата по решению врачебной комиссии</div></div>
+    <table class="pharm">
+      <tr><th>Приготовил</th><th>Проверил</th><th>Отпустил</th></tr>
+      <tr><td></td><td></td><td></td></tr>
+    </table>
   </section>`;
 }
 
 const PRINT_CSS = `<style>
-  @page { size: A5 portrait; margin: 10mm; }
-  body { padding: 0 !important; margin: 0; color: #000 !important; font-family: "Times New Roman", Times, serif !important; font-size: 12px; line-height: 1.35; }
-  .sheet { page-break-after: always; }
-  .sheet:last-child { page-break-after: auto; }
-  .top { display: flex; justify-content: space-between; gap: 12px; }
-  .stamp { max-width: 70%; }
-  .org { font-weight: 700; }
-  .muted { color: #333; font-size: 10px; }
-  .code { text-align: right; font-size: 11px; white-space: nowrap; }
-  h1 { text-align: center; font-size: 16px; letter-spacing: 0.12em; margin: 10px 0 8px; font-weight: 700; }
-  .row { display: flex; gap: 8px; border-bottom: 1px dotted #000; margin-top: 6px; }
-  .k { flex: 0 0 auto; }
-  .v { flex: 1; min-height: 1em; }
-  .rp { margin-top: 10px; }
-  .sub { padding-left: 1.6em; }
-  .sign { margin-top: 16px; }
-  .term { margin-top: 8px; font-size: 11px; }
+  @page { size: A5 portrait; margin: 7mm; }
+  html, body { padding: 0 !important; margin: 0 !important; color: #000 !important; background: #fff !important; font-family: "Times New Roman", Times, serif !important; font-size: 9.5px !important; line-height: 1.2 !important; }
+  .face, .back { page-break-after: always; }
+  .back:last-child { page-break-after: auto; }
+  .annex { text-align: right; font-size: 8px; line-height: 1.15; }
+  .form-title { text-align: center; font-weight: 700; font-size: 12px; margin: 4px 0 6px; }
+  .head { display: flex; justify-content: space-between; gap: 10px; }
+  .head-l { width: 58%; }
+  .head-r { width: 40%; text-align: left; }
+  .lbl { margin-top: 6px; }
+  .fine { font-size: 7.5px; }
+  .org { font-weight: 700; font-size: 12px; margin-top: 1px; text-decoration: underline; }
+  .addr { font-size: 8px; }
+  .ip { margin-top: 8px; }
+  .doc { margin-top: 8px; }
+  .sep { border-top: 1px dashed #000; margin-top: 2px; }
+  .sep.fat { margin: 6px 0 4px; }
+  .rx-title { text-align: center; font-weight: 700; letter-spacing: 0.18em; font-size: 13px; }
+  .center { text-align: center; }
+  .date { margin-top: 2px; }
+  .field { margin-top: 4px; }
+  .cap { font-size: 8.5px; }
+  .line { border-bottom: 1px solid #000; min-height: 1.15em; font-weight: 700; }
+  .rp { margin-top: 5px; }
+  .rp1 { display: flex; align-items: flex-end; gap: 0; }
+  .rk { display: inline-block; width: 8mm; border-right: 1px solid #000; text-align: center; font-size: 8px; }
+  .rk:last-of-type { width: 8mm; }
+  .rx { flex: 1; border-bottom: 1px dotted #000; min-height: 1.1em; padding-left: 3px; font-weight: 700; }
+  .dline { border-bottom: 1px dotted #000; min-height: 1.15em; margin-top: 1px; padding-left: 24mm; }
+  .sign { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 8px; }
+  .mp { font-weight: 700; margin-right: 18mm; }
+  .term { text-align: center; margin-top: 8px; font-size: 8.5px; }
+  .vk-wrap { display: flex; justify-content: flex-end; margin-top: 8px; }
+  .vk { width: 62%; border: 1px solid #000; min-height: 18mm; padding: 2px 4px; text-align: center; font-size: 8.5px; }
+  table.pharm { width: 100%; border-collapse: collapse; margin-top: 4px; }
+  table.pharm th, table.pharm td { border: 1px solid #000; font-weight: 400; text-align: center; font-size: 9px; }
+  table.pharm td { height: 8mm; }
 </style>`;
 
 export function Rx107Block({
@@ -174,7 +237,7 @@ export function Rx107Block({
       doctor: who.doctor,
       patient: patient ? formatPatient(patient) : "",
       born: bornOf(patient),
-      date: today(),
+      child: isChild(patient),
       long: !!live.rx107Long,
     };
     const pages: string[] = [];
@@ -185,8 +248,8 @@ export function Rx107Block({
   const body = (
     <>
       <p className="mb-1.5 text-[11px] leading-snug text-mute">
-        Отметь, что попадёт на бланк. На одном листе до трёх препаратов, дальше следующий. Штамп и врач — из шаблона
-        печати. Подпись ставится от руки.
+        Отметь, что попадёт на бланк. На одном листе три назначения, как в форме. Штамп организации — ООО «Медика Плюс»,
+        если в шаблоне печати не указана другая. Подпись и печать ставятся от руки.
       </p>
       {lines.length === 0 ? (
         <p className="text-sm text-ink-soft">В назначениях пока пусто.</p>
